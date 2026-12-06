@@ -204,8 +204,7 @@ export function getHarnessSession(
   const row = getDb()
     .prepare("SELECT * FROM harness_sessions WHERE hive_session_id = ?")
     .get(hiveSessionId) as
-    | { harness: string; native_session_id: string }
-    | undefined;
+    { harness: string; native_session_id: string } | undefined;
   if (!row) return null;
   return { harness: row.harness, nativeSessionId: row.native_session_id };
 }

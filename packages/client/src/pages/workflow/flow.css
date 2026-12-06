@@ -111,7 +111,8 @@
   border-color: var(--hive-accent-line);
   background:
     linear-gradient(var(--hive-surface), var(--hive-surface)) padding-box,
-    linear-gradient(135deg, var(--hive-accent), var(--hive-accent-soft)) border-box;
+    linear-gradient(135deg, var(--hive-accent), var(--hive-accent-soft))
+      border-box;
   border: 1px solid transparent;
   box-shadow:
     0 0 0 2px var(--hive-accent-soft),

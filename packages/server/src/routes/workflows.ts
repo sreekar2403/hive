@@ -1,10 +1,7 @@
 import { Router, Request, Response } from "express";
 import { randomUUID } from "crypto";
 import { getDb } from "../db/database";
-import {
-  GenerateError,
-  generateWorkflowGraph,
-} from "../workflows/generate";
+import { GenerateError, generateWorkflowGraph } from "../workflows/generate";
 import {
   WorkflowRunError,
   approveStep,
@@ -13,10 +10,7 @@ import {
   destructivePatternsFromConfig,
   launchWorkflowRun,
 } from "../workflows/executor";
-import {
-  getWorkflowRun,
-  listWorkflowRuns,
-} from "../db/workflowRuns";
+import { getWorkflowRun, listWorkflowRuns } from "../db/workflowRuns";
 
 const router: Router = Router();
 
@@ -85,7 +79,9 @@ router.post("/:id/run", (req: Request, res: Response) => {
 router.get("/:id/runs", (req: Request, res: Response) => {
   const limit =
     typeof req.query.limit === "string" ? Number(req.query.limit) || 20 : 20;
-  res.json({ runs: listWorkflowRuns(req.params.id, Math.min(100, Math.max(1, limit))) });
+  res.json({
+    runs: listWorkflowRuns(req.params.id, Math.min(100, Math.max(1, limit))),
+  });
 });
 
 // GET /api/workflows/runs/:runId — run detail with steps.
@@ -96,25 +92,33 @@ router.get("/runs/:runId", (req: Request, res: Response) => {
 });
 
 // POST /api/workflows/runs/:runId/steps/:nodeId/approve|deny
-router.post("/runs/:runId/steps/:nodeId/approve", async (req: Request, res: Response) => {
-  try {
-    const note = typeof req.body?.note === "string" ? req.body.note : undefined;
-    await approveStep(req.params.runId, req.params.nodeId, note);
-    res.json({ ok: true });
-  } catch (err) {
-    runError(res, err);
-  }
-});
+router.post(
+  "/runs/:runId/steps/:nodeId/approve",
+  async (req: Request, res: Response) => {
+    try {
+      const note =
+        typeof req.body?.note === "string" ? req.body.note : undefined;
+      await approveStep(req.params.runId, req.params.nodeId, note);
+      res.json({ ok: true });
+    } catch (err) {
+      runError(res, err);
+    }
+  },
+);
 
-router.post("/runs/:runId/steps/:nodeId/deny", async (req: Request, res: Response) => {
-  try {
-    const note = typeof req.body?.note === "string" ? req.body.note : undefined;
-    await denyStep(req.params.runId, req.params.nodeId, note);
-    res.json({ ok: true });
-  } catch (err) {
-    runError(res, err);
-  }
-});
+router.post(
+  "/runs/:runId/steps/:nodeId/deny",
+  async (req: Request, res: Response) => {
+    try {
+      const note =
+        typeof req.body?.note === "string" ? req.body.note : undefined;
+      await denyStep(req.params.runId, req.params.nodeId, note);
+      res.json({ ok: true });
+    } catch (err) {
+      runError(res, err);
+    }
+  },
+);
 
 // POST /api/workflows/runs/:runId/cancel
 router.post("/runs/:runId/cancel", async (req: Request, res: Response) => {
@@ -143,7 +147,9 @@ router.get("/", (req: Request, res: Response) => {
   const total = (
     projectId
       ? (db
-          .prepare("SELECT COUNT(*) as total FROM workflows WHERE project_id = ?")
+          .prepare(
+            "SELECT COUNT(*) as total FROM workflows WHERE project_id = ?",
+          )
           .get(projectId) as { total: number })
       : (db.prepare("SELECT COUNT(*) as total FROM workflows").get() as {
           total: number;

@@ -48,9 +48,7 @@ import { RunPanel } from "./workflow/RunPanel";
 import { startRun } from "./workflow/runsApi";
 import { ScheduleModal, type WorkflowSchedule } from "./workflow/ScheduleModal";
 import { API } from "../lib/api";
-import {
-  GenerateWorkflowDialog,
-} from "./workflow/GenerateWorkflowDialog";
+import { GenerateWorkflowDialog } from "./workflow/GenerateWorkflowDialog";
 import type { GeneratedGraph } from "./workflow/generateApi";
 import { nodeTypes } from "./workflow/nodes";
 import { nodeDef } from "./workflow/nodeDefs";
@@ -103,7 +101,9 @@ function WorkflowCanvas() {
   const [runInput, setRunInput] = useState("");
   const [runError, setRunError] = useState<string | null>(null);
   const [scheduling, setScheduling] = useState(false);
-  const [boundSchedule, setBoundSchedule] = useState<WorkflowSchedule | null>(null);
+  const [boundSchedule, setBoundSchedule] = useState<WorkflowSchedule | null>(
+    null,
+  );
 
   const history = useHistory<HiveNode, HiveEdge>();
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -432,7 +432,9 @@ function WorkflowCanvas() {
       setRunId(run.id);
       setRunOpen(true);
     } catch (err) {
-      setRunError(err instanceof Error ? err.message : "Could not start the run.");
+      setRunError(
+        err instanceof Error ? err.message : "Could not start the run.",
+      );
     } finally {
       setStarting(false);
     }

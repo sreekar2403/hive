@@ -442,9 +442,15 @@ describe("falling back when a harness answers with silence", () => {
         ]),
       );
       engine.start("first turn");
-      const state = await engine.run(async () => {}, undefined, undefined, null, {
-        harness: "opencode",
-      });
+      const state = await engine.run(
+        async () => {},
+        undefined,
+        undefined,
+        null,
+        {
+          harness: "opencode",
+        },
+      );
 
       expect(state.sessionId).toBe("ses_live_1");
       expect(state.sessionHarness).toBe("opencode");

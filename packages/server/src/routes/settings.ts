@@ -227,7 +227,9 @@ function validatePartialConfig(body: any): void {
         c.minConfidence < 0 ||
         c.minConfidence > 1)
     ) {
-      throw new Error("routing.classifier.minConfidence must be between 0 and 1");
+      throw new Error(
+        "routing.classifier.minConfidence must be between 0 and 1",
+      );
     }
     if (
       "timeoutMs" in c &&

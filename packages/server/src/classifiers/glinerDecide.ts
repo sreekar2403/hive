@@ -31,7 +31,9 @@ export class GlinerDecidePredictor implements HiveClassifier {
           (err, stdout) => (err ? reject(err) : resolve(stdout)),
         );
         try {
-          child.stdin?.write(JSON.stringify({ task: truncated, schema: this.buildSchema() }));
+          child.stdin?.write(
+            JSON.stringify({ task: truncated, schema: this.buildSchema() }),
+          );
           child.stdin?.end();
         } catch {
           reject(new Error("gliner-decide stdin write failed"));
@@ -59,7 +61,17 @@ export class GlinerDecidePredictor implements HiveClassifier {
     // - severity: single label string (info|low|medium|high|critical)
     // - slopScore: number 0..1 ordinal mapped from 0..10 label
     return {
-      category: ["test", "refactor", "docs", "devops", "ui", "research", "feature", "bugfix", "other"],
+      category: [
+        "test",
+        "refactor",
+        "docs",
+        "devops",
+        "ui",
+        "research",
+        "feature",
+        "bugfix",
+        "other",
+      ],
       urgency: ["low", "normal", "high", "critical"],
       finished: ["yes", "no"],
       policy: ["allow", "personal_data", "scam", "spam", "block"],
@@ -86,11 +98,18 @@ export class GlinerDecidePredictor implements HiveClassifier {
 
     // Map GLiNER heads to ClassifierHeads (all optional downstream)
     const heads: ClassifierHeads = {
-      finished: parsed.finished === "yes" ? "yes" : parsed.finished === "no" ? "no" : undefined,
+      finished:
+        parsed.finished === "yes"
+          ? "yes"
+          : parsed.finished === "no"
+            ? "no"
+            : undefined,
       policy: typeof parsed.policy === "string" ? parsed.policy : undefined,
-      slopScore: typeof parsed.slopScore === "number" ? parsed.slopScore : undefined,
+      slopScore:
+        typeof parsed.slopScore === "number" ? parsed.slopScore : undefined,
       urgency: typeof parsed.urgency === "string" ? parsed.urgency : undefined,
-      severity: typeof parsed.severity === "string" ? parsed.severity : undefined,
+      severity:
+        typeof parsed.severity === "string" ? parsed.severity : undefined,
     };
 
     return {

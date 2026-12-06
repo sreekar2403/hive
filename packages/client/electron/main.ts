@@ -1,4 +1,10 @@
-import { app, BrowserWindow, globalShortcut, ipcMain, nativeTheme } from "electron";
+import {
+  app,
+  BrowserWindow,
+  globalShortcut,
+  ipcMain,
+  nativeTheme,
+} from "electron";
 import * as path from "path";
 
 let mainWindow: BrowserWindow | null = null;

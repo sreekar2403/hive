@@ -50,7 +50,9 @@ export function statusTone(status: string): Tone {
 }
 
 function isLive(status: WorkflowRunStatus): boolean {
-  return status === "running" || status === "waiting_approval" || status === "queued";
+  return (
+    status === "running" || status === "waiting_approval" || status === "queued"
+  );
 }
 
 /**
@@ -144,7 +146,10 @@ export function RunPanel({
     [steps],
   );
   const activeStep = useMemo(
-    () => steps.find((s) => s.id === selectedStep) ?? steps[steps.length - 1] ?? null,
+    () =>
+      steps.find((s) => s.id === selectedStep) ??
+      steps[steps.length - 1] ??
+      null,
     [steps, selectedStep],
   );
 
@@ -156,7 +161,9 @@ export function RunPanel({
       await refreshHistory();
     } catch (err) {
       setActionError(
-        err instanceof Error ? `${label} failed: ${err.message}` : `${label} failed.`,
+        err instanceof Error
+          ? `${label} failed: ${err.message}`
+          : `${label} failed.`,
       );
     }
   }
@@ -174,7 +181,10 @@ export function RunPanel({
           <div className="eyebrow">Run</div>
           <div className="flex items-center gap-2 mt-0.5">
             {run ? (
-              <StatusDot tone={statusTone(run.status)} pulse={isLive(run.status)} />
+              <StatusDot
+                tone={statusTone(run.status)}
+                pulse={isLive(run.status)}
+              />
             ) : null}
             <span className="text-sm font-semibold text-ink">
               {run ? run.status.replace("_", " ") : "Loading…"}
@@ -188,7 +198,11 @@ export function RunPanel({
           {run && isLive(run.status) ? (
             confirmCancel ? (
               <>
-                <Button size="sm" variant="danger" onClick={() => void act("Cancel", () => cancelRun(run.id))}>
+                <Button
+                  size="sm"
+                  variant="danger"
+                  onClick={() => void act("Cancel", () => cancelRun(run.id))}
+                >
                   Confirm
                 </Button>
                 <Button size="sm" onClick={() => setConfirmCancel(false)}>
@@ -196,7 +210,11 @@ export function RunPanel({
                 </Button>
               </>
             ) : (
-              <Button size="sm" variant="danger" onClick={() => setConfirmCancel(true)}>
+              <Button
+                size="sm"
+                variant="danger"
+                onClick={() => setConfirmCancel(true)}
+              >
                 <Square className="size-3.5" />
                 Cancel
               </Button>
@@ -234,7 +252,9 @@ export function RunPanel({
             onPick={(id) => {
               setTab("steps");
               setSelectedStep(null);
-              void getRun(id).then(setRun).catch(() => {});
+              void getRun(id)
+                .then(setRun)
+                .catch(() => {});
             }}
           />
         ) : (
@@ -245,10 +265,22 @@ export function RunPanel({
                 note={note}
                 onNote={setNote}
                 onApprove={() =>
-                  void act("Approve", () => approveRunStep(waitingStep.run_id, waitingStep.node_id, note || undefined))
+                  void act("Approve", () =>
+                    approveRunStep(
+                      waitingStep.run_id,
+                      waitingStep.node_id,
+                      note || undefined,
+                    ),
+                  )
                 }
                 onDeny={() =>
-                  void act("Deny", () => denyRunStep(waitingStep.run_id, waitingStep.node_id, note || undefined))
+                  void act("Deny", () =>
+                    denyRunStep(
+                      waitingStep.run_id,
+                      waitingStep.node_id,
+                      note || undefined,
+                    ),
+                  )
                 }
               />
             ) : null}
@@ -269,7 +301,10 @@ export function RunPanel({
                           : "border-transparent hover:bg-surface-2",
                       )}
                     >
-                      <StatusDot tone={statusTone(s.status)} pulse={s.status === "running"} />
+                      <StatusDot
+                        tone={statusTone(s.status)}
+                        pulse={s.status === "running"}
+                      />
                       <StepLabel step={s} />
                       <StepDuration step={s} />
                     </button>
@@ -302,9 +337,19 @@ function StepLabel({ step }: { step: WorkflowRunStepRecord }) {
   }
   return (
     <span className="min-w-0 flex-1 flex items-center gap-1.5">
-      {Icon ? <Icon className="size-3.5 text-muted shrink-0" aria-hidden="true" /> : null}
+      {Icon ? (
+        <Icon className="size-3.5 text-muted shrink-0" aria-hidden="true" />
+      ) : null}
       <span className="text-[12.5px] text-ink truncate">{label}</span>
-      <Badge tone={step.status === "success" ? "ok" : step.status === "failed" ? "danger" : "neutral"}>
+      <Badge
+        tone={
+          step.status === "success"
+            ? "ok"
+            : step.status === "failed"
+              ? "danger"
+              : "neutral"
+        }
+      >
         {step.status.replace("_", " ")}
       </Badge>
     </span>
@@ -389,7 +434,9 @@ function RunHistory({
   onPick: (id: string) => void;
 }) {
   if (history.length === 0) {
-    return <p className="text-[13px] text-muted">No runs yet for this workflow.</p>;
+    return (
+      <p className="text-[13px] text-muted">No runs yet for this workflow.</p>
+    );
   }
   return (
     <ol className="flex flex-col gap-1">

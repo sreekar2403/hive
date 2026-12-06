@@ -42,9 +42,7 @@ export function WebSearchNode({
     <NodeShell
       icon={Search}
       title={data.label}
-      subtitle={
-        data.maxResults ? `Top ${data.maxResults} hits` : "Web search"
-      }
+      subtitle={data.maxResults ? `Top ${data.maxResults} hits` : "Web search"}
       status={data.status}
       selected={selected}
       handles={[...inOut]}

@@ -41,14 +41,8 @@ describe("buildHeatmapGrid", () => {
       const d = new Date(now);
       return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
     })();
-    const { weeks } = buildHeatmapGrid(
-      [{ date: todayKey, count: 5 }],
-      14,
-      now,
-    );
-    const cell = weeks
-      .flat()
-      .find((c) => c.date === todayKey && c.inPeriod);
+    const { weeks } = buildHeatmapGrid([{ date: todayKey, count: 5 }], 14, now);
+    const cell = weeks.flat().find((c) => c.date === todayKey && c.inPeriod);
     expect(cell?.count).toBe(5);
     expect(cell?.level).toBe(3);
   });

@@ -1,11 +1,7 @@
 import { Position, type Node, type NodeProps } from "@xyflow/react";
 import { Repeat, Timer, Package } from "lucide-react";
 import { NodeShell, truncate } from "./NodeShell";
-import type {
-  DelayNodeData,
-  LoopNodeData,
-  SubflowNodeData,
-} from "../types";
+import type { DelayNodeData, LoopNodeData, SubflowNodeData } from "../types";
 
 const inOut = [
   { type: "target", position: Position.Left, id: "in" },

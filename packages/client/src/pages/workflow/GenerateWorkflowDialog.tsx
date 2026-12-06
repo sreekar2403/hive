@@ -1,12 +1,6 @@
 import { useEffect, useState } from "react";
 import { Loader2, Sparkles, type LucideIcon } from "lucide-react";
-import {
-  Button,
-  Field,
-  Modal,
-  Select,
-  Textarea,
-} from "../../components/ui";
+import { Button, Field, Modal, Select, Textarea } from "../../components/ui";
 import { HARNESS_IDS, HARNESS_LABELS } from "../settings/types";
 import {
   deriveWorkflowName,
@@ -110,9 +104,11 @@ export function GenerateWorkflowDialog({
 
   const busy = phase.name === "generating";
   const preview =
-    phase.name === "preview" ? phase.graph : (
-      phase.name === "error" ? phase.graph : null
-    );
+    phase.name === "preview"
+      ? phase.graph
+      : phase.name === "error"
+        ? phase.graph
+        : null;
   // Narrowed once here so JSX below never touches a missing field.
   const generatingLabel =
     phase.name === "generating"
@@ -137,16 +133,10 @@ export function GenerateWorkflowDialog({
       footer={
         phase.name === "preview" ? (
           <>
-            <Button
-              onClick={run}
-              disabled={busy}
-            >
+            <Button onClick={run} disabled={busy}>
               Regenerate
             </Button>
-            <Button
-              onClick={reset}
-              disabled={busy}
-            >
+            <Button onClick={reset} disabled={busy}>
               Back
             </Button>
             <Button
@@ -240,10 +230,7 @@ export function GenerateWorkflowDialog({
         {phase.name === "error" ? (
           <p className="text-[13px] text-danger" role="alert">
             {phase.message}{" "}
-            <button
-              className="underline"
-              onClick={run}
-            >
+            <button className="underline" onClick={run}>
               Try again
             </button>
           </p>
@@ -323,8 +310,8 @@ export function GenerateWorkflowDialog({
 
         {phase.name === "editing" ? (
           <p className="text-[12px] text-muted">
-            Tip: Ctrl+Enter generates. The canvas keeps its own undo, so
-            Apply is always reversible.
+            Tip: Ctrl+Enter generates. The canvas keeps its own undo, so Apply
+            is always reversible.
           </p>
         ) : null}
       </div>

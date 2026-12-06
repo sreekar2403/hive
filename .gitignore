@@ -89,11 +89,13 @@ docs/laya-router/
 .env.agent
 .playwright-mcp/
 # tsc output from a stray root build — the root tsconfig has no rootDir, so
-# `tsc` here drops the compiled .mjs/.d.mts/.map next to vitest.config.mts.
+# `tsc` here drops the compiled .js/.mjs/.d.ts/.d.mts/.map next to the
+# sources it compiled (vitest.config.mts, or a stray root vitest.config.js).
+/vitest.config.js
 /vitest.config.mjs
-/vitest.config.mjs.map
+/vitest.config.d.ts
 /vitest.config.d.mts
-/vitest.config.d.mts.map
+/vitest.config.*.map
 
 # Second Brain memory, written by agent runs against this repo as a project.
 # Per-machine learning state, not source — and it changes on every run.

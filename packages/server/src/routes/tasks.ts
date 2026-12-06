@@ -274,8 +274,13 @@ router.post("/", (req: Request, res: Response) => {
     return res.status(400).json({ error: "harness must be a string" });
   }
   // Validate priority if provided
-  if (priority !== undefined && !["low", "medium", "high", "urgent"].includes(priority)) {
-    return res.status(400).json({ error: "priority must be one of: low, medium, high, urgent" });
+  if (
+    priority !== undefined &&
+    !["low", "medium", "high", "urgent"].includes(priority)
+  ) {
+    return res
+      .status(400)
+      .json({ error: "priority must be one of: low, medium, high, urgent" });
   }
 
   const db = getDb();
@@ -303,7 +308,8 @@ router.post("/", (req: Request, res: Response) => {
     description: typeof description === "string" ? description : null,
     priority: priority ?? "medium",
     labels: typeof labels === "string" ? labels : null,
-    assignee_harness: typeof assigneeHarness === "string" ? assigneeHarness : null,
+    assignee_harness:
+      typeof assigneeHarness === "string" ? assigneeHarness : null,
     assignee_model: typeof assigneeModel === "string" ? assigneeModel : null,
     started_at: null,
     completed_at: null,
@@ -377,8 +383,12 @@ router.put("/:id", (req: Request, res: Response) => {
       : existing.files_changed,
     output: typeof body.output === "string" ? body.output : existing.output,
     error: typeof body.error === "string" ? body.error : existing.error,
-    description: typeof body.description === "string" ? body.description : existing.description,
-    priority: typeof body.priority === "string" ? body.priority : existing.priority,
+    description:
+      typeof body.description === "string"
+        ? body.description
+        : existing.description,
+    priority:
+      typeof body.priority === "string" ? body.priority : existing.priority,
     labels: typeof body.labels === "string" ? body.labels : existing.labels,
     assignee_harness:
       body.assigneeHarness === null

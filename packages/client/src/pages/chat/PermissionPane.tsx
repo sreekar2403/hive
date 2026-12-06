@@ -65,11 +65,7 @@ export function useSessionPermissions(sessionId: string | null) {
   };
 }
 
-export function PermissionPane({
-  sessionId,
-}: {
-  sessionId: string | null;
-}) {
+export function PermissionPane({ sessionId }: { sessionId: string | null }) {
   const { pending, approve, deny } = useSessionPermissions(sessionId);
   const [busy, setBusy] = useState<string | null>(null);
   // Re-render once a second while a request is up, for the countdown.

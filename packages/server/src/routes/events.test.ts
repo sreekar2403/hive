@@ -26,7 +26,9 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  (server as unknown as { closeAllConnections?: () => void }).closeAllConnections?.();
+  (
+    server as unknown as { closeAllConnections?: () => void }
+  ).closeAllConnections?.();
   await new Promise<void>((resolve, reject) => {
     server!.close((err: unknown) => (err ? reject(err) : resolve()));
   });

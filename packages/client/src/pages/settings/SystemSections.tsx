@@ -407,34 +407,34 @@ export function GeneralSection({
             <div className="text-sm font-semibold text-ink mt-0.5 mb-3">
               Projects
             </div>
-          <Field
-            label="Open this project on launch"
-            hint="Add projects from the switcher in the top bar."
-            className="max-w-sm"
-          >
-            {(id) => (
-              <Select
-                id={id}
-                value={draft.general.defaultProjectId}
-                onChange={(e) =>
-                  onChange((prev) => ({
-                    ...prev,
-                    general: {
-                      ...prev.general,
-                      defaultProjectId: e.target.value,
-                    },
-                  }))
-                }
-              >
-                <option value="">Last used</option>
-                {projects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </Select>
-            )}
-          </Field>
+            <Field
+              label="Open this project on launch"
+              hint="Add projects from the switcher in the top bar."
+              className="max-w-sm"
+            >
+              {(id) => (
+                <Select
+                  id={id}
+                  value={draft.general.defaultProjectId}
+                  onChange={(e) =>
+                    onChange((prev) => ({
+                      ...prev,
+                      general: {
+                        ...prev.general,
+                        defaultProjectId: e.target.value,
+                      },
+                    }))
+                  }
+                >
+                  <option value="">Last used</option>
+                  {projects.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </Field>
           </section>
 
           <section aria-label="General workspace" className="p-4">
@@ -442,59 +442,59 @@ export function GeneralSection({
             <div className="text-sm font-semibold text-ink mt-0.5 mb-3">
               General workspace
             </div>
-          <Field
-            label="Working folder"
-            hint="Where chats that belong to no repository run. Leave blank for ~/.hive/workspace. Created and git-initialised on first use."
-          >
-            {(id) => (
-              <Input
-                id={id}
-                className="font-mono text-[12px]"
-                placeholder="~/.hive/workspace"
-                value={draft.general.rootDirectory}
-                onChange={(e) =>
-                  onChange((prev) => ({
-                    ...prev,
-                    general: { ...prev.general, rootDirectory: e.target.value },
-                  }))
-                }
-              />
-            )}
-          </Field>
+            <Field
+              label="Working folder"
+              hint="Where chats that belong to no repository run. Leave blank for ~/.hive/workspace. Created and git-initialised on first use."
+            >
+              {(id) => (
+                <Input
+                  id={id}
+                  className="font-mono text-[12px]"
+                  placeholder="~/.hive/workspace"
+                  value={draft.general.rootDirectory}
+                  onChange={(e) =>
+                    onChange((prev) => ({
+                      ...prev,
+                      general: {
+                        ...prev.general,
+                        rootDirectory: e.target.value,
+                      },
+                    }))
+                  }
+                />
+              )}
+            </Field>
           </section>
 
-          <section
-            aria-label="Storage"
-            className="p-4 flex flex-col gap-4"
-          >
+          <section aria-label="Storage" className="p-4 flex flex-col gap-4">
             <div>
               <div className="eyebrow">Storage</div>
               <div className="text-sm font-semibold text-ink mt-0.5">
                 Where Hive keeps data
               </div>
             </div>
-          <Field label="Cache folder" hint="Shared memory and session files.">
-            {(id) => (
-              <Input
-                id={id}
-                className="font-mono text-[12px]"
-                value={draft.storage.cacheDir}
-                onChange={(e) =>
-                  onChange((prev) => ({
-                    ...prev,
-                    storage: { ...prev.storage, cacheDir: e.target.value },
-                  }))
-                }
-              />
-            )}
-          </Field>
-          <div className="flex items-center gap-2">
-            <span className="text-[12px] text-muted">Server port</span>
-            <Badge>{draft.server.port}</Badge>
-            <span className="text-[12px] text-muted">
-              Change with the PORT environment variable, then restart.
-            </span>
-          </div>
+            <Field label="Cache folder" hint="Shared memory and session files.">
+              {(id) => (
+                <Input
+                  id={id}
+                  className="font-mono text-[12px]"
+                  value={draft.storage.cacheDir}
+                  onChange={(e) =>
+                    onChange((prev) => ({
+                      ...prev,
+                      storage: { ...prev.storage, cacheDir: e.target.value },
+                    }))
+                  }
+                />
+              )}
+            </Field>
+            <div className="flex items-center gap-2">
+              <span className="text-[12px] text-muted">Server port</span>
+              <Badge>{draft.server.port}</Badge>
+              <span className="text-[12px] text-muted">
+                Change with the PORT environment variable, then restart.
+              </span>
+            </div>
           </section>
         </div>
       </Card>
@@ -512,84 +512,84 @@ export function GeneralSection({
                 Grid settings
               </div>
             </div>
-          <Field
-            label="Grid columns"
-            hint="Number of columns in the office grid."
-          >
-            {(id) => (
-              <Input
-                id={id}
-                type="number"
-                min={8}
-                max={32}
-                value={draft.office?.gridCols ?? 16}
-                onChange={(e) =>
-                  onChange((prev) => ({
-                    ...prev,
-                    office: {
-                      gridCols: Math.max(
-                        8,
-                        Math.min(32, Number(e.target.value) || 16),
-                      ),
-                      gridRows: prev.office?.gridRows ?? 9,
-                      tileSize: prev.office?.tileSize ?? 64,
-                    },
-                  }))
-                }
-              />
-            )}
-          </Field>
-          <Field label="Grid rows" hint="Number of rows in the office grid.">
-            {(id) => (
-              <Input
-                id={id}
-                type="number"
-                min={6}
-                max={24}
-                value={draft.office?.gridRows ?? 9}
-                onChange={(e) =>
-                  onChange((prev) => ({
-                    ...prev,
-                    office: {
-                      gridCols: prev.office?.gridCols ?? 16,
-                      gridRows: Math.max(
-                        6,
-                        Math.min(24, Number(e.target.value) || 9),
-                      ),
-                      tileSize: prev.office?.tileSize ?? 64,
-                    },
-                  }))
-                }
-              />
-            )}
-          </Field>
-          <Field
-            label="Tile size (px)"
-            hint="Size of each grid tile in pixels."
-          >
-            {(id) => (
-              <Input
-                id={id}
-                type="number"
-                min={32}
-                max={128}
-                value={draft.office?.tileSize ?? 64}
-                onChange={(e) =>
-                  onChange((prev) => ({
-                    ...prev,
-                    office: {
-                      gridCols: prev.office?.gridCols ?? 16,
-                      gridRows: prev.office?.gridRows ?? 9,
-                      tileSize: Math.max(
-                        32,
-                        Math.min(128, Number(e.target.value) || 64),
-                      ),
-                    },
-                  }))
-                }
-              />
-            )}
-          </Field>
+            <Field
+              label="Grid columns"
+              hint="Number of columns in the office grid."
+            >
+              {(id) => (
+                <Input
+                  id={id}
+                  type="number"
+                  min={8}
+                  max={32}
+                  value={draft.office?.gridCols ?? 16}
+                  onChange={(e) =>
+                    onChange((prev) => ({
+                      ...prev,
+                      office: {
+                        gridCols: Math.max(
+                          8,
+                          Math.min(32, Number(e.target.value) || 16),
+                        ),
+                        gridRows: prev.office?.gridRows ?? 9,
+                        tileSize: prev.office?.tileSize ?? 64,
+                      },
+                    }))
+                  }
+                />
+              )}
+            </Field>
+            <Field label="Grid rows" hint="Number of rows in the office grid.">
+              {(id) => (
+                <Input
+                  id={id}
+                  type="number"
+                  min={6}
+                  max={24}
+                  value={draft.office?.gridRows ?? 9}
+                  onChange={(e) =>
+                    onChange((prev) => ({
+                      ...prev,
+                      office: {
+                        gridCols: prev.office?.gridCols ?? 16,
+                        gridRows: Math.max(
+                          6,
+                          Math.min(24, Number(e.target.value) || 9),
+                        ),
+                        tileSize: prev.office?.tileSize ?? 64,
+                      },
+                    }))
+                  }
+                />
+              )}
+            </Field>
+            <Field
+              label="Tile size (px)"
+              hint="Size of each grid tile in pixels."
+            >
+              {(id) => (
+                <Input
+                  id={id}
+                  type="number"
+                  min={32}
+                  max={128}
+                  value={draft.office?.tileSize ?? 64}
+                  onChange={(e) =>
+                    onChange((prev) => ({
+                      ...prev,
+                      office: {
+                        gridCols: prev.office?.gridCols ?? 16,
+                        gridRows: prev.office?.gridRows ?? 9,
+                        tileSize: Math.max(
+                          32,
+                          Math.min(128, Number(e.target.value) || 64),
+                        ),
+                      },
+                    }))
+                  }
+                />
+              )}
+            </Field>
           </section>
 
           <section
@@ -602,214 +602,214 @@ export function GeneralSection({
                 WIP limits per column
               </div>
             </div>
-          <Field
-            label="Backlog"
-            hint="Work-in-progress limit for Backlog column (0 = unlimited)."
-          >
-            {(id) => (
-              <Input
-                id={id}
-                type="number"
-                min={0}
-                max={50}
-                value={draft.kanban?.wipLimits?.backlog ?? 0}
-                onChange={(e) =>
-                  onChange((prev) => ({
-                    ...prev,
-                    kanban: {
-                      ...prev.kanban,
-                      wipLimits: {
-                        ...prev.kanban?.wipLimits,
-                        backlog: Math.max(0, Number(e.target.value) || 0),
+            <Field
+              label="Backlog"
+              hint="Work-in-progress limit for Backlog column (0 = unlimited)."
+            >
+              {(id) => (
+                <Input
+                  id={id}
+                  type="number"
+                  min={0}
+                  max={50}
+                  value={draft.kanban?.wipLimits?.backlog ?? 0}
+                  onChange={(e) =>
+                    onChange((prev) => ({
+                      ...prev,
+                      kanban: {
+                        ...prev.kanban,
+                        wipLimits: {
+                          ...prev.kanban?.wipLimits,
+                          backlog: Math.max(0, Number(e.target.value) || 0),
+                        },
                       },
-                    },
-                  }))
-                }
-              />
-            )}
-          </Field>
-          <Field
-            label="Queued"
-            hint="Work-in-progress limit for Queued column (0 = unlimited)."
-          >
-            {(id) => (
-              <Input
-                id={id}
-                type="number"
-                min={0}
-                max={50}
-                value={draft.kanban?.wipLimits?.queued ?? 0}
-                onChange={(e) =>
-                  onChange((prev) => ({
-                    ...prev,
-                    kanban: {
-                      ...prev.kanban,
-                      wipLimits: {
-                        ...prev.kanban?.wipLimits,
-                        queued: Math.max(0, Number(e.target.value) || 0),
+                    }))
+                  }
+                />
+              )}
+            </Field>
+            <Field
+              label="Queued"
+              hint="Work-in-progress limit for Queued column (0 = unlimited)."
+            >
+              {(id) => (
+                <Input
+                  id={id}
+                  type="number"
+                  min={0}
+                  max={50}
+                  value={draft.kanban?.wipLimits?.queued ?? 0}
+                  onChange={(e) =>
+                    onChange((prev) => ({
+                      ...prev,
+                      kanban: {
+                        ...prev.kanban,
+                        wipLimits: {
+                          ...prev.kanban?.wipLimits,
+                          queued: Math.max(0, Number(e.target.value) || 0),
+                        },
                       },
-                    },
-                  }))
-                }
-              />
-            )}
-          </Field>
-          <Field
-            label="In Progress"
-            hint="Work-in-progress limit for In Progress column (0 = unlimited)."
-          >
-            {(id) => (
-              <Input
-                id={id}
-                type="number"
-                min={0}
-                max={50}
-                value={draft.kanban?.wipLimits?.in_progress ?? 3}
-                onChange={(e) =>
-                  onChange((prev) => ({
-                    ...prev,
-                    kanban: {
-                      ...prev.kanban,
-                      wipLimits: {
-                        ...prev.kanban?.wipLimits,
-                        in_progress: Math.max(0, Number(e.target.value) || 3),
+                    }))
+                  }
+                />
+              )}
+            </Field>
+            <Field
+              label="In Progress"
+              hint="Work-in-progress limit for In Progress column (0 = unlimited)."
+            >
+              {(id) => (
+                <Input
+                  id={id}
+                  type="number"
+                  min={0}
+                  max={50}
+                  value={draft.kanban?.wipLimits?.in_progress ?? 3}
+                  onChange={(e) =>
+                    onChange((prev) => ({
+                      ...prev,
+                      kanban: {
+                        ...prev.kanban,
+                        wipLimits: {
+                          ...prev.kanban?.wipLimits,
+                          in_progress: Math.max(0, Number(e.target.value) || 3),
+                        },
                       },
-                    },
-                  }))
-                }
-              />
-            )}
-          </Field>
-          <Field
-            label="Review"
-            hint="Work-in-progress limit for Review column (0 = unlimited)."
-          >
-            {(id) => (
-              <Input
-                id={id}
-                type="number"
-                min={0}
-                max={50}
-                value={draft.kanban?.wipLimits?.review ?? 2}
-                onChange={(e) =>
-                  onChange((prev) => ({
-                    ...prev,
-                    kanban: {
-                      ...prev.kanban,
-                      wipLimits: {
-                        ...prev.kanban?.wipLimits,
-                        review: Math.max(0, Number(e.target.value) || 2),
+                    }))
+                  }
+                />
+              )}
+            </Field>
+            <Field
+              label="Review"
+              hint="Work-in-progress limit for Review column (0 = unlimited)."
+            >
+              {(id) => (
+                <Input
+                  id={id}
+                  type="number"
+                  min={0}
+                  max={50}
+                  value={draft.kanban?.wipLimits?.review ?? 2}
+                  onChange={(e) =>
+                    onChange((prev) => ({
+                      ...prev,
+                      kanban: {
+                        ...prev.kanban,
+                        wipLimits: {
+                          ...prev.kanban?.wipLimits,
+                          review: Math.max(0, Number(e.target.value) || 2),
+                        },
                       },
-                    },
-                  }))
-                }
-              />
-            )}
-          </Field>
-          <Field
-            label="Testing"
-            hint="Work-in-progress limit for Testing column (0 = unlimited)."
-          >
-            {(id) => (
-              <Input
-                id={id}
-                type="number"
-                min={0}
-                max={50}
-                value={draft.kanban?.wipLimits?.testing ?? 2}
-                onChange={(e) =>
-                  onChange((prev) => ({
-                    ...prev,
-                    kanban: {
-                      ...prev.kanban,
-                      wipLimits: {
-                        ...prev.kanban?.wipLimits,
-                        testing: Math.max(0, Number(e.target.value) || 2),
+                    }))
+                  }
+                />
+              )}
+            </Field>
+            <Field
+              label="Testing"
+              hint="Work-in-progress limit for Testing column (0 = unlimited)."
+            >
+              {(id) => (
+                <Input
+                  id={id}
+                  type="number"
+                  min={0}
+                  max={50}
+                  value={draft.kanban?.wipLimits?.testing ?? 2}
+                  onChange={(e) =>
+                    onChange((prev) => ({
+                      ...prev,
+                      kanban: {
+                        ...prev.kanban,
+                        wipLimits: {
+                          ...prev.kanban?.wipLimits,
+                          testing: Math.max(0, Number(e.target.value) || 2),
+                        },
                       },
-                    },
-                  }))
-                }
-              />
-            )}
-          </Field>
-          <Field
-            label="Blocked"
-            hint="Work-in-progress limit for Blocked column (0 = unlimited)."
-          >
-            {(id) => (
-              <Input
-                id={id}
-                type="number"
-                min={0}
-                max={50}
-                value={draft.kanban?.wipLimits?.blocked ?? 0}
-                onChange={(e) =>
-                  onChange((prev) => ({
-                    ...prev,
-                    kanban: {
-                      ...prev.kanban,
-                      wipLimits: {
-                        ...prev.kanban?.wipLimits,
-                        blocked: Math.max(0, Number(e.target.value) || 0),
+                    }))
+                  }
+                />
+              )}
+            </Field>
+            <Field
+              label="Blocked"
+              hint="Work-in-progress limit for Blocked column (0 = unlimited)."
+            >
+              {(id) => (
+                <Input
+                  id={id}
+                  type="number"
+                  min={0}
+                  max={50}
+                  value={draft.kanban?.wipLimits?.blocked ?? 0}
+                  onChange={(e) =>
+                    onChange((prev) => ({
+                      ...prev,
+                      kanban: {
+                        ...prev.kanban,
+                        wipLimits: {
+                          ...prev.kanban?.wipLimits,
+                          blocked: Math.max(0, Number(e.target.value) || 0),
+                        },
                       },
-                    },
-                  }))
-                }
-              />
-            )}
-          </Field>
-          <Field
-            label="Done"
-            hint="Work-in-progress limit for Done column (0 = unlimited)."
-          >
-            {(id) => (
-              <Input
-                id={id}
-                type="number"
-                min={0}
-                max={50}
-                value={draft.kanban?.wipLimits?.done ?? 0}
-                onChange={(e) =>
-                  onChange((prev) => ({
-                    ...prev,
-                    kanban: {
-                      ...prev.kanban,
-                      wipLimits: {
-                        ...prev.kanban?.wipLimits,
-                        done: Math.max(0, Number(e.target.value) || 0),
+                    }))
+                  }
+                />
+              )}
+            </Field>
+            <Field
+              label="Done"
+              hint="Work-in-progress limit for Done column (0 = unlimited)."
+            >
+              {(id) => (
+                <Input
+                  id={id}
+                  type="number"
+                  min={0}
+                  max={50}
+                  value={draft.kanban?.wipLimits?.done ?? 0}
+                  onChange={(e) =>
+                    onChange((prev) => ({
+                      ...prev,
+                      kanban: {
+                        ...prev.kanban,
+                        wipLimits: {
+                          ...prev.kanban?.wipLimits,
+                          done: Math.max(0, Number(e.target.value) || 0),
+                        },
                       },
-                    },
-                  }))
-                }
-              />
-            )}
-          </Field>
-          <Field
-            label="Failed"
-            hint="Work-in-progress limit for Failed column (0 = unlimited)."
-          >
-            {(id) => (
-              <Input
-                id={id}
-                type="number"
-                min={0}
-                max={50}
-                value={draft.kanban?.wipLimits?.failed ?? 0}
-                onChange={(e) =>
-                  onChange((prev) => ({
-                    ...prev,
-                    kanban: {
-                      ...prev.kanban,
-                      wipLimits: {
-                        ...prev.kanban?.wipLimits,
-                        failed: Math.max(0, Number(e.target.value) || 0),
+                    }))
+                  }
+                />
+              )}
+            </Field>
+            <Field
+              label="Failed"
+              hint="Work-in-progress limit for Failed column (0 = unlimited)."
+            >
+              {(id) => (
+                <Input
+                  id={id}
+                  type="number"
+                  min={0}
+                  max={50}
+                  value={draft.kanban?.wipLimits?.failed ?? 0}
+                  onChange={(e) =>
+                    onChange((prev) => ({
+                      ...prev,
+                      kanban: {
+                        ...prev.kanban,
+                        wipLimits: {
+                          ...prev.kanban?.wipLimits,
+                          failed: Math.max(0, Number(e.target.value) || 0),
+                        },
                       },
-                    },
-                  }))
-                }
-              />
-            )}
-          </Field>
+                    }))
+                  }
+                />
+              )}
+            </Field>
           </section>
         </div>
       </Card>

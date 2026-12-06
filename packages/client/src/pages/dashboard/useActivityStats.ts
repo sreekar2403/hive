@@ -7,10 +7,7 @@ import type { ActivityStats } from "./heatmap";
  * projects — the Dashboard's Project/All toggle flips that value and this
  * hook re-fetches.
  */
-export function useActivityStats(
-  projectId: string | null,
-  enabled: boolean,
-) {
+export function useActivityStats(projectId: string | null, enabled: boolean) {
   const [stats, setStats] = useState<ActivityStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -25,15 +22,11 @@ export function useActivityStats(
     setError(null);
     try {
       const qs =
-        projectId != null
-          ? `?projectId=${encodeURIComponent(projectId)}`
-          : "";
+        projectId != null ? `?projectId=${encodeURIComponent(projectId)}` : "";
       const data = await API.get<ActivityStats>(`/api/stats/activity${qs}`);
       setStats(data);
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Could not load activity",
-      );
+      setError(err instanceof Error ? err.message : "Could not load activity");
       setStats(null);
     } finally {
       setLoading(false);

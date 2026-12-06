@@ -16,7 +16,9 @@ import { ensureKanbanTable } from "../kanban";
 
 const DAY = 86_400_000;
 
-function row(partial: Partial<ActivityTaskRow> & { created_at: number }): ActivityTaskRow {
+function row(
+  partial: Partial<ActivityTaskRow> & { created_at: number },
+): ActivityTaskRow {
   return {
     status: "done",
     harness: "opencode",
@@ -44,9 +46,7 @@ describe("activity aggregation", () => {
 
     expect(stats.totals.runs).toBe(2);
     expect(stats.totals.activeDays).toBe(1);
-    expect(stats.days).toEqual([
-      { date: dayKey(early), count: 2 },
-    ]);
+    expect(stats.days).toEqual([{ date: dayKey(early), count: 2 }]);
   });
 
   it("counts a current streak ending today, and yesterday if today is quiet", () => {
@@ -59,10 +59,7 @@ describe("activity aggregation", () => {
     ).toBe(2);
     expect(currentStreak(new Set([dayKey(yesterday)]), now)).toBe(1);
     expect(
-      currentStreak(
-        new Set([dayKey(yesterday), dayKey(dayBefore)]),
-        now,
-      ),
+      currentStreak(new Set([dayKey(yesterday), dayKey(dayBefore)]), now),
     ).toBe(2);
     expect(currentStreak(new Set([dayKey(dayBefore)]), now)).toBe(0);
     expect(currentStreak(new Set(), now)).toBe(0);
@@ -83,9 +80,27 @@ describe("activity aggregation", () => {
   it("null-safes success rate and averages effort metrics", () => {
     const stats = computeActivityStats(
       [
-        row({ created_at: now, status: "done", iterations: 2, files_changed: 3, harness: "claude" }),
-        row({ created_at: now, status: "failed", iterations: 4, files_changed: 1, harness: "claude" }),
-        row({ created_at: now, status: "in_progress", iterations: 1, files_changed: 0, harness: null }),
+        row({
+          created_at: now,
+          status: "done",
+          iterations: 2,
+          files_changed: 3,
+          harness: "claude",
+        }),
+        row({
+          created_at: now,
+          status: "failed",
+          iterations: 4,
+          files_changed: 1,
+          harness: "claude",
+        }),
+        row({
+          created_at: now,
+          status: "in_progress",
+          iterations: 1,
+          files_changed: 0,
+          harness: null,
+        }),
       ],
       30,
       now,
@@ -129,10 +144,50 @@ describe("GET /api/stats/activity", () => {
     const now = Date.now();
     const today = startOfDay(now);
     // Two runs today in PROJECT, one yesterday in OTHER, one old done/failed pair.
-    insert.run("t1", PROJECT, "a", "done", "opencode", 2, 1, today + 3600_000, now);
-    insert.run("t2", PROJECT, "b", "in_progress", "claude", 1, 0, today + 7200_000, now);
-    insert.run("t3", OTHER, "c", "done", "opencode", 3, 2, today - DAY + 3600_000, now);
-    insert.run("t4", PROJECT, "d", "failed", "codex", 5, 0, today - 10 * DAY, now);
+    insert.run(
+      "t1",
+      PROJECT,
+      "a",
+      "done",
+      "opencode",
+      2,
+      1,
+      today + 3600_000,
+      now,
+    );
+    insert.run(
+      "t2",
+      PROJECT,
+      "b",
+      "in_progress",
+      "claude",
+      1,
+      0,
+      today + 7200_000,
+      now,
+    );
+    insert.run(
+      "t3",
+      OTHER,
+      "c",
+      "done",
+      "opencode",
+      3,
+      2,
+      today - DAY + 3600_000,
+      now,
+    );
+    insert.run(
+      "t4",
+      PROJECT,
+      "d",
+      "failed",
+      "codex",
+      5,
+      0,
+      today - 10 * DAY,
+      now,
+    );
 
     const app = express();
     app.use("/api/stats", statsRoutes);
@@ -144,7 +199,9 @@ describe("GET /api/stats/activity", () => {
   });
 
   afterAll(async () => {
-    (server as unknown as { closeAllConnections?: () => void }).closeAllConnections?.();
+    (
+      server as unknown as { closeAllConnections?: () => void }
+    ).closeAllConnections?.();
     await new Promise<void>((resolve, reject) => {
       server!.close((err: unknown) => (err ? reject(err) : resolve()));
     });

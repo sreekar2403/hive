@@ -18,10 +18,22 @@ describe("workflow run persistence", () => {
       input: "hi",
     });
     expect(run.status).toBe("queued");
-    const step = recordWorkflowStep({ runId: run.id, nodeId: "n1", nodeType: "agentTask" });
+    const step = recordWorkflowStep({
+      runId: run.id,
+      nodeId: "n1",
+      nodeType: "agentTask",
+    });
     expect(step.status).toBe("pending");
-    updateWorkflowStep(step.id, { status: "success", output: "done", finishedAt: Date.now() });
-    updateWorkflowRun(run.id, { status: "success", output: "all done", finishedAt: Date.now() });
+    updateWorkflowStep(step.id, {
+      status: "success",
+      output: "done",
+      finishedAt: Date.now(),
+    });
+    updateWorkflowRun(run.id, {
+      status: "success",
+      output: "all done",
+      finishedAt: Date.now(),
+    });
     const full = getWorkflowRun(run.id);
     expect(full?.steps).toHaveLength(1);
     expect(full?.steps[0].output).toBe("done");
@@ -29,7 +41,11 @@ describe("workflow run persistence", () => {
   });
 
   it("marks interrupted runs failed on boot", () => {
-    const run = createWorkflowRun({ workflowId: "w1", projectId: null, trigger: "schedule" });
+    const run = createWorkflowRun({
+      workflowId: "w1",
+      projectId: null,
+      trigger: "schedule",
+    });
     updateWorkflowRun(run.id, { status: "waiting_approval" });
     expect(markInterruptedRuns()).toBeGreaterThanOrEqual(1);
     expect(getWorkflowRun(run.id)?.status).toBe("failed");

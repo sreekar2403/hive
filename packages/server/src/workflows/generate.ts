@@ -92,8 +92,14 @@ export const GENERATABLE_KINDS: ReadonlySet<string> = new Set([
  * validates the answer can never disagree about what a kind needs.
  */
 const KIND_SCHEMAS: Array<[kind: string, fields: string]> = [
-  ["trigger", `!label, !triggerKind manual|cron|webhook|file-change (+cron/webhookPath/filePattern).`],
-  ["agentTask", `!label, !prompt (imperative, names files/commands), harness="opencode", model="", retries=2, timeoutSec=300.`],
+  [
+    "trigger",
+    `!label, !triggerKind manual|cron|webhook|file-change (+cron/webhookPath/filePattern).`,
+  ],
+  [
+    "agentTask",
+    `!label, !prompt (imperative, names files/commands), harness="opencode", model="", retries=2, timeoutSec=300.`,
+  ],
   ["gate", `!label, !condition. Branches carry sourceHandle true+false.`],
   ["parallel", `!label, branches 2-8. Branches MUST close at a join.`],
   ["join", `!label, waitPolicy all|any|first.`],
@@ -104,11 +110,20 @@ const KIND_SCHEMAS: Array<[kind: string, fields: string]> = [
   ["chatInput", `!label, placeholder?. Conversational entries only.`],
   ["chatOutput", `!label, !message ({{vars}} ok). Terminal.`],
   ["promptTemplate", `!label, !template ({{vars}} from earlier steps).`],
-  ["llmCall", `!label, !prompt (self-contained, no repo). Thinking only, not repo work.`],
-  ["structuredOutput", `!label, !schema (JSON Schema string). After the step it constrains.`],
+  [
+    "llmCall",
+    `!label, !prompt (self-contained, no repo). Thinking only, not repo work.`,
+  ],
+  [
+    "structuredOutput",
+    `!label, !schema (JSON Schema string). After the step it constrains.`,
+  ],
   ["note", `!label, text. Max one, never load-bearing.`],
   ["fileRead", `!label, !pattern (path/glob). First when request names files.`],
-  ["fileWrite", `!label, !path, !content ({{vars}}). Approval before it when generated.`],
+  [
+    "fileWrite",
+    `!label, !path, !content ({{vars}}). Approval before it when generated.`,
+  ],
   ["transform", `!label, !expression (one JS expression).`],
   ["setVariable", `!label, !name, !value.`],
   ["jsonParse", `!label, !source ({{var}} with JSON), path?.`],
@@ -117,7 +132,10 @@ const KIND_SCHEMAS: Array<[kind: string, fields: string]> = [
   ["urlFetch", `!label, !url (full https). Page as markdown.`],
   ["notify", `!label, !channel, !message. Near the end.`],
   ["vectorSearch", `!label, !query. Second Brain memory, NOT the web.`],
-  ["approval", `!label, !instructions (what human verifies). Before fileWrite/notify/destructive.`],
+  [
+    "approval",
+    `!label, !instructions (what human verifies). Before fileWrite/notify/destructive.`,
+  ],
   ["tool", `!label, !toolKind shell|git|http, !command (exact runnable).`],
   ["output", `!label, resultKey?. Terminal.`],
 ];
@@ -132,7 +150,7 @@ export function buildGeneratePrompt(
     "",
     "Process: 1) list concrete deliverables (files, decisions, approvals); 2) pick the smallest kind set covering them (fileRead for named files; webSearch/urlFetch for outside knowledge; agentTask for repo work; llmCall for pure thinking; reviewer after key agent work; approval before anything written/sent/destructive; fileWrite/notify/output to land results); 3) wire everything (linear chains; gate with true+false sourceHandles; parallel closed by join); 4) self-check, revise, then reply.",
     "",
-    "Output (STRICT): ONLY one JSON object, no prose/fences: {\"nodes\": [{\"id\": \"n1\", \"type\": \"<kind>\", \"data\": {...}}], \"edges\": [{\"source\": \"n1\", \"target\": \"n2\"}]}. Ids sequential n1, n2… Gate edges add \"sourceHandle\": \"true\"/\"false\".",
+    'Output (STRICT): ONLY one JSON object, no prose/fences: {"nodes": [{"id": "n1", "type": "<kind>", "data": {...}}], "edges": [{"source": "n1", "target": "n2"}]}. Ids sequential n1, n2… Gate edges add "sourceHandle": "true"/"false".',
     "",
     "Hard rules:",
     `- 3 to ${maxNodes} nodes. Exactly one trigger, first: manual unless schedule (cron), webhook (webhookPath), or file changes (filePattern) implied.`,
@@ -163,7 +181,9 @@ export function buildGeneratePrompt(
  * a sterner reminder, then fail honestly instead of previewing nothing.
  */
 export function isDegenerateGraph(nodes: Array<{ type: string }>): boolean {
-  const working = nodes.filter((n) => n.type !== "trigger" && n.type !== "note");
+  const working = nodes.filter(
+    (n) => n.type !== "trigger" && n.type !== "note",
+  );
   return working.length === 0;
 }
 
@@ -209,7 +229,10 @@ export function coerceGeneratedGraph(
     nodes.push({
       id,
       type,
-      position: { x: (nodes.length % 4) * 280, y: Math.floor(nodes.length / 4) * 160 },
+      position: {
+        x: (nodes.length % 4) * 280,
+        y: Math.floor(nodes.length / 4) * 160,
+      },
       data,
     });
   }
@@ -298,9 +321,7 @@ export function coerceGeneratedGraph(
 function labelFor(kind: string): string {
   const found = KIND_SCHEMAS.find(([k]) => k === kind);
   if (!found) return kind;
-  return kind
-    .replace(/([A-Z])/g, " $1")
-    .replace(/^./, (c) => c.toUpperCase());
+  return kind.replace(/([A-Z])/g, " $1").replace(/^./, (c) => c.toUpperCase());
 }
 
 let deps: { config: Config; harnesses: Map<string, Harness> } | null = null;
@@ -330,13 +351,18 @@ function generateScratchDir(): string {
 export async function generateWorkflowGraph(
   input: GenerateRequest,
 ): Promise<GenerateResponse> {
-  if (!deps) throw new GenerateError(503, "Workflow generation is not wired up.");
+  if (!deps)
+    throw new GenerateError(503, "Workflow generation is not wired up.");
   const description = input.description?.trim() ?? "";
-  if (!description) throw new GenerateError(400, "Describe the workflow first.");
+  if (!description)
+    throw new GenerateError(400, "Describe the workflow first.");
   if (description.length > 2000) {
     throw new GenerateError(400, "Keep the description under 2000 characters.");
   }
-  const maxNodes = Math.min(10, Math.max(4, Math.floor(input.maxNodes ?? 8) || 8));
+  const maxNodes = Math.min(
+    10,
+    Math.max(4, Math.floor(input.maxNodes ?? 8) || 8),
+  );
   const { config, harnesses } = deps;
 
   // Model first: an explicit catalog ref pins harness + model, a bare
@@ -359,9 +385,9 @@ export async function generateWorkflowGraph(
   if (!firstId) {
     const preferred = config.routing?.default;
     firstId =
-      preferred && harnesses.has(preferred) ? preferred : (
-        harnesses.keys().next().value ?? null
-      );
+      preferred && harnesses.has(preferred)
+        ? preferred
+        : (harnesses.keys().next().value ?? null);
   }
   const ordered = [
     ...(firstId ? [firstId] : []),
@@ -381,8 +407,7 @@ export async function generateWorkflowGraph(
     if (!harness) continue;
     // A pinned model ref belongs to the harness that understands it; other
     // harnesses draft with their own default rather than a foreign flag.
-    const effectiveModel =
-      harnessId === firstId && modelRef ? modelRef : "";
+    const effectiveModel = harnessId === firstId && modelRef ? modelRef : "";
     const attempts = [
       prompt,
       `${prompt}\nReminder: reply with ONLY the JSON object. A trigger alone is a failed draft — include 3+ wired working steps with concrete field values.`,
@@ -391,12 +416,12 @@ export async function generateWorkflowGraph(
       let output: string;
       try {
         const result = await harness.execute(attempt, {
-        ...(effectiveModel ? { model: effectiveModel } : {}),
-        // Local models draft slowly (60s+ observed); cloud CLIs fail fast,
-        // so a generous ceiling costs nothing on the failure paths.
-        timeout: 60000,
-        cwd: generateScratchDir(),
-      });
+          ...(effectiveModel ? { model: effectiveModel } : {}),
+          // Local models draft slowly (60s+ observed); cloud CLIs fail fast,
+          // so a generous ceiling costs nothing on the failure paths.
+          timeout: 60000,
+          cwd: generateScratchDir(),
+        });
         if (!result.success || !result.output) {
           failures.push(describeFailure(harnessId, result));
           break;

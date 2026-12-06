@@ -472,7 +472,9 @@ export function expandPalette(
     textMuted: seed.textMuted,
     textFaint: mixHex(seed.textMuted, seed.bg, 0.45),
     accent: seed.accent,
-    accentHover: isLight ? darken(seed.accent, 0.14) : lighten(seed.accent, 0.1),
+    accentHover: isLight
+      ? darken(seed.accent, 0.14)
+      : lighten(seed.accent, 0.1),
     accentFg: seed.accentFg,
     accentSoft: withAlpha(seed.accent, isLight ? 0.1 : 0.14),
     accentLine: withAlpha(seed.accent, isLight ? 0.32 : 0.38),

@@ -187,9 +187,11 @@ export function RoutingSection({
   );
 
   /** Learned Second Brain hints for the probe (read-only scorecard). */
-  const [hints, setHints] = useState<
-    Array<{ harness: string; successRate: number; samples: number }> | null
-  >(null);
+  const [hints, setHints] = useState<Array<{
+    harness: string;
+    successRate: number;
+    samples: number;
+  }> | null>(null);
   useEffect(() => {
     const q = probe.trim();
     if (!q) {
@@ -199,9 +201,9 @@ export function RoutingSection({
     }
     let live = true;
     const timer = setTimeout(() => {
-      API.get<{ hints: Array<{ harness: string; successRate: number; samples: number }> }>(
-        `/api/brain/routing?q=${encodeURIComponent(q)}`,
-      )
+      API.get<{
+        hints: Array<{ harness: string; successRate: number; samples: number }>;
+      }>(`/api/brain/routing?q=${encodeURIComponent(q)}`)
         .then((data) => {
           if (live) setHints(data.hints ?? []);
         })
@@ -273,101 +275,103 @@ export function RoutingSection({
                 LLM routing
               </div>
             </div>
-          <p className="text-[12px] text-muted max-w-[62ch]">
-            When no <span className="font-mono">soul.md</span> pin or fast-lane
-            hit decides, a small model reads the task and picks the harness,
-            model and persona. Leave the model empty to auto-pick the smallest
-            capable one — routing is classification, not work for a frontier
-            model.
-          </p>
-          <div className="flex items-center gap-x-5 gap-y-2 flex-wrap">
-            <span className="flex items-center gap-3">
-              <Switch
-                checked={llm.enabled}
-                onChange={(v) => patchLlm({ enabled: v })}
-                label="Enable LLM routing"
-              />
-              <span className="text-[12px] text-muted">
-                {llm.enabled ? "On — a model decides" : "Off — keywords only"}
+            <p className="text-[12px] text-muted max-w-[62ch]">
+              When no <span className="font-mono">soul.md</span> pin or
+              fast-lane hit decides, a small model reads the task and picks the
+              harness, model and persona. Leave the model empty to auto-pick the
+              smallest capable one — routing is classification, not work for a
+              frontier model.
+            </p>
+            <div className="flex items-center gap-x-5 gap-y-2 flex-wrap">
+              <span className="flex items-center gap-3">
+                <Switch
+                  checked={llm.enabled}
+                  onChange={(v) => patchLlm({ enabled: v })}
+                  label="Enable LLM routing"
+                />
+                <span className="text-[12px] text-muted">
+                  {llm.enabled ? "On — a model decides" : "Off — keywords only"}
+                </span>
               </span>
-            </span>
-            <Switch
-              checked={llm.selectModel}
-              onChange={(v) => patchLlm({ selectModel: v })}
-              label="Let the router choose the model, not only the CLI"
-              disabled={!llm.enabled}
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-3 max-w-2xl">
-            <label className="flex flex-col gap-1 min-w-0">
-              <span className="eyebrow">Routing model</span>
-              <Select
-                className="h-8 font-mono text-[12px]"
-                value={llm.model}
-                onChange={(e) => patchLlm({ model: e.target.value })}
-                aria-label="Routing model"
-                disabled={!llm.enabled}
-              >
-                <option value="">Automatic (smallest capable)</option>
-                {routingModelGroups.map(([provider, options]) => (
-                  <optgroup key={provider} label={provider}>
-                    {options.map((m) => (
-                      <option key={m.id} value={m.ref}>
-                        {m.model}
-                        {m.contextLabel ? ` · ${m.contextLabel}` : ""}
-                      </option>
-                    ))}
-                  </optgroup>
-                ))}
-              </Select>
-            </label>
-            <label className="flex flex-col gap-1 min-w-0">
-              <span className="eyebrow">Min confidence</span>
-              <Input
-                type="number"
-                min={0}
-                max={1}
-                step={0.05}
-                className="h-8 font-mono text-[12px]"
-                value={llm.minConfidence}
-                onChange={(e) =>
-                  patchLlm({ minConfidence: Number(e.target.value) })
-                }
-                aria-label="LLM minimum confidence"
+              <Switch
+                checked={llm.selectModel}
+                onChange={(v) => patchLlm({ selectModel: v })}
+                label="Let the router choose the model, not only the CLI"
                 disabled={!llm.enabled}
               />
-            </label>
-          </div>
-          <div className="grid grid-cols-2 gap-3 max-w-2xl">
-            <label className="flex flex-col gap-1 min-w-0">
-              <span className="eyebrow">Timeout (ms)</span>
-              <Input
-                type="number"
-                min={1000}
-                step={1000}
-                className="h-8 font-mono text-[12px]"
-                value={llm.timeoutMs}
-                onChange={(e) => patchLlm({ timeoutMs: Number(e.target.value) })}
-                aria-label="LLM routing timeout"
-                disabled={!llm.enabled}
-              />
-            </label>
-            <label className="flex flex-col gap-1 min-w-0">
-              <span className="eyebrow">Decision cache (ms)</span>
-              <Input
-                type="number"
-                min={0}
-                step={60000}
-                className="h-8 font-mono text-[12px]"
-                value={llm.cacheTtlMs}
-                onChange={(e) =>
-                  patchLlm({ cacheTtlMs: Number(e.target.value) })
-                }
-                aria-label="Routing decision cache TTL"
-                disabled={!llm.enabled}
-              />
-            </label>
-          </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3 max-w-2xl">
+              <label className="flex flex-col gap-1 min-w-0">
+                <span className="eyebrow">Routing model</span>
+                <Select
+                  className="h-8 font-mono text-[12px]"
+                  value={llm.model}
+                  onChange={(e) => patchLlm({ model: e.target.value })}
+                  aria-label="Routing model"
+                  disabled={!llm.enabled}
+                >
+                  <option value="">Automatic (smallest capable)</option>
+                  {routingModelGroups.map(([provider, options]) => (
+                    <optgroup key={provider} label={provider}>
+                      {options.map((m) => (
+                        <option key={m.id} value={m.ref}>
+                          {m.model}
+                          {m.contextLabel ? ` · ${m.contextLabel}` : ""}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </Select>
+              </label>
+              <label className="flex flex-col gap-1 min-w-0">
+                <span className="eyebrow">Min confidence</span>
+                <Input
+                  type="number"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  className="h-8 font-mono text-[12px]"
+                  value={llm.minConfidence}
+                  onChange={(e) =>
+                    patchLlm({ minConfidence: Number(e.target.value) })
+                  }
+                  aria-label="LLM minimum confidence"
+                  disabled={!llm.enabled}
+                />
+              </label>
+            </div>
+            <div className="grid grid-cols-2 gap-3 max-w-2xl">
+              <label className="flex flex-col gap-1 min-w-0">
+                <span className="eyebrow">Timeout (ms)</span>
+                <Input
+                  type="number"
+                  min={1000}
+                  step={1000}
+                  className="h-8 font-mono text-[12px]"
+                  value={llm.timeoutMs}
+                  onChange={(e) =>
+                    patchLlm({ timeoutMs: Number(e.target.value) })
+                  }
+                  aria-label="LLM routing timeout"
+                  disabled={!llm.enabled}
+                />
+              </label>
+              <label className="flex flex-col gap-1 min-w-0">
+                <span className="eyebrow">Decision cache (ms)</span>
+                <Input
+                  type="number"
+                  min={0}
+                  step={60000}
+                  className="h-8 font-mono text-[12px]"
+                  value={llm.cacheTtlMs}
+                  onChange={(e) =>
+                    patchLlm({ cacheTtlMs: Number(e.target.value) })
+                  }
+                  aria-label="Routing decision cache TTL"
+                  disabled={!llm.enabled}
+                />
+              </label>
+            </div>
           </section>
 
           <section
@@ -380,88 +384,90 @@ export function RoutingSection({
                 Local classifier
               </div>
             </div>
-          <p className="text-[12px] text-muted max-w-[62ch]">
-            A tiny local model answers first in ~33–170ms. Confident hits skip
-            the LLM call entirely; every miss falls through silently. This is
-            what the router&apos;s{" "}
-            <span className="font-mono text-[12px]">laya-fast</span> layer
-            reads.
-          </p>
-          <div className="grid grid-cols-2 gap-3 max-w-2xl">
-            <label className="flex flex-col gap-1 min-w-0">
-              <span className="eyebrow">Backend</span>
-              <Select
-                className="h-8 text-[13px]"
-                value={classifier.backend}
-                onChange={(e) =>
-                  patchClassifier({
-                    backend: e.target.value as ClassifierConfig["backend"],
-                  })
-                }
-                aria-label="Classifier backend"
-              >
-                <option value="off">Off — skip the fast lane</option>
-                <option value="laya">Laya (local, 9-way category)</option>
-                <option value="gliner-decide">
-                  GLiNER2.5-Decide (local, 340M)
-                </option>
-              </Select>
-            </label>
-            <label className="flex flex-col gap-1 min-w-0">
-              <span className="eyebrow">Checkpoint</span>
-              <Input
-                className="h-8 font-mono text-[12px]"
-                value={classifier.model}
-                onChange={(e) => patchClassifier({ model: e.target.value })}
-                placeholder={
-                  classifier.backend === "gliner-decide"
-                    ? "fastino/GLiNER2.5-Decide"
-                    : "english"
-                }
-                aria-label="Classifier model"
-                disabled={classifier.backend === "off"}
-              />
-            </label>
-          </div>
-          <div className="grid grid-cols-2 gap-3 max-w-2xl">
-            <label className="flex flex-col gap-1 min-w-0">
-              <span className="eyebrow">Min confidence (skip LLM at/above)</span>
-              <Input
-                type="number"
-                min={0.5}
-                max={0.95}
-                step={0.05}
-                className="h-8 font-mono text-[12px]"
-                value={classifier.minConfidence}
-                onChange={(e) =>
-                  patchClassifier({ minConfidence: Number(e.target.value) })
-                }
-                aria-label="Classifier minimum confidence"
-                disabled={classifier.backend === "off"}
-              />
-            </label>
-            <label className="flex flex-col gap-1 min-w-0">
-              <span className="eyebrow">Timeout (ms)</span>
-              <Input
-                type="number"
-                min={100}
-                step={100}
-                className="h-8 font-mono text-[12px]"
-                value={classifier.timeoutMs}
-                onChange={(e) =>
-                  patchClassifier({ timeoutMs: Number(e.target.value) })
-                }
-                aria-label="Classifier timeout"
-                disabled={classifier.backend === "off"}
-              />
-            </label>
-          </div>
-          <p className="text-[11px] text-muted flex items-center gap-1.5">
-            <Zap className="size-3.5 text-accent" />
-            {classifier.backend === "off"
-              ? "Fast lane off — every task pays for a routing decision further down."
-              : `Hits at ≥ ${classifier.minConfidence.toFixed(2)} confidence skip the LLM call; anything slower than ${classifier.timeoutMs}ms is ignored, never an error.`}
-          </p>
+            <p className="text-[12px] text-muted max-w-[62ch]">
+              A tiny local model answers first in ~33–170ms. Confident hits skip
+              the LLM call entirely; every miss falls through silently. This is
+              what the router&apos;s{" "}
+              <span className="font-mono text-[12px]">laya-fast</span> layer
+              reads.
+            </p>
+            <div className="grid grid-cols-2 gap-3 max-w-2xl">
+              <label className="flex flex-col gap-1 min-w-0">
+                <span className="eyebrow">Backend</span>
+                <Select
+                  className="h-8 text-[13px]"
+                  value={classifier.backend}
+                  onChange={(e) =>
+                    patchClassifier({
+                      backend: e.target.value as ClassifierConfig["backend"],
+                    })
+                  }
+                  aria-label="Classifier backend"
+                >
+                  <option value="off">Off — skip the fast lane</option>
+                  <option value="laya">Laya (local, 9-way category)</option>
+                  <option value="gliner-decide">
+                    GLiNER2.5-Decide (local, 340M)
+                  </option>
+                </Select>
+              </label>
+              <label className="flex flex-col gap-1 min-w-0">
+                <span className="eyebrow">Checkpoint</span>
+                <Input
+                  className="h-8 font-mono text-[12px]"
+                  value={classifier.model}
+                  onChange={(e) => patchClassifier({ model: e.target.value })}
+                  placeholder={
+                    classifier.backend === "gliner-decide"
+                      ? "fastino/GLiNER2.5-Decide"
+                      : "english"
+                  }
+                  aria-label="Classifier model"
+                  disabled={classifier.backend === "off"}
+                />
+              </label>
+            </div>
+            <div className="grid grid-cols-2 gap-3 max-w-2xl">
+              <label className="flex flex-col gap-1 min-w-0">
+                <span className="eyebrow">
+                  Min confidence (skip LLM at/above)
+                </span>
+                <Input
+                  type="number"
+                  min={0.5}
+                  max={0.95}
+                  step={0.05}
+                  className="h-8 font-mono text-[12px]"
+                  value={classifier.minConfidence}
+                  onChange={(e) =>
+                    patchClassifier({ minConfidence: Number(e.target.value) })
+                  }
+                  aria-label="Classifier minimum confidence"
+                  disabled={classifier.backend === "off"}
+                />
+              </label>
+              <label className="flex flex-col gap-1 min-w-0">
+                <span className="eyebrow">Timeout (ms)</span>
+                <Input
+                  type="number"
+                  min={100}
+                  step={100}
+                  className="h-8 font-mono text-[12px]"
+                  value={classifier.timeoutMs}
+                  onChange={(e) =>
+                    patchClassifier({ timeoutMs: Number(e.target.value) })
+                  }
+                  aria-label="Classifier timeout"
+                  disabled={classifier.backend === "off"}
+                />
+              </label>
+            </div>
+            <p className="text-[11px] text-muted flex items-center gap-1.5">
+              <Zap className="size-3.5 text-accent" />
+              {classifier.backend === "off"
+                ? "Fast lane off — every task pays for a routing decision further down."
+                : `Hits at ≥ ${classifier.minConfidence.toFixed(2)} confidence skip the LLM call; anything slower than ${classifier.timeoutMs}ms is ignored, never an error.`}
+            </p>
           </section>
 
           <section
@@ -474,96 +480,94 @@ export function RoutingSection({
                 Which layer would a prompt reach?
               </div>
             </div>
-          <Input
-            value={probe}
-            onChange={(e) => setProbe(e.target.value)}
-            placeholder="Write a prompt, e.g. add a test for the parser"
-            aria-label="Test prompt"
-            className="h-9 text-[13px]"
-          />
-          {probe.trim() ? (
-            probeResult ? (
-              <div className="flex items-center gap-2 text-[13px]">
-                <Eye className="size-3.5 text-accent" />
-                <span className="text-muted">Goes to</span>
-                <Badge tone="accent">{probeResult.taskType}</Badge>
-                <span className="font-mono text-[12px] text-ink">
-                  {HARNESS_LABELS[
-                    probeResult.harness as (typeof HARNESS_IDS)[number]
-                  ] ?? probeResult.harness}
-                  {probeResult.model ? ` · ${probeResult.model}` : ""}
-                </span>
-              </div>
-            ) : (
-              <p className="text-[13px] text-warn">
-                No rule matches, and there is no default rule — the preferred
-                harness below would take it.
-              </p>
-            )
-          ) : (
-            <p className="text-[12px] text-muted">
-              Matched in the order below, first hit wins — the same order the
-              server uses.
-            </p>
-          )}
-          {layerTrace ? (
-            <div className="flex flex-col gap-1.5 pt-1">
-              <span className="eyebrow">Layers, in server order</span>
-              {layerTrace.map((layer) => (
-                <div
-                  key={layer.id}
-                  className="flex items-center gap-2 text-[12px]"
-                >
-                  {layer.id === "llm" ? (
-                    <Sparkles className="size-3.5 text-accent shrink-0" />
-                  ) : layer.id === "classifier" ? (
-                    <Zap className="size-3.5 text-accent shrink-0" />
-                  ) : (
-                    <Eye className="size-3.5 text-faint shrink-0" />
-                  )}
-                  <span className="font-mono text-[11px] text-muted w-20 shrink-0">
-                    {layer.id}
-                  </span>
-                  <span
-                    className={cn(
-                      layer.active ? "text-ink" : "text-muted",
-                    )}
-                  >
-                    {layer.label}
-                  </span>
-                  {layer.active ? (
-                    <Badge tone="accent">
-                      {layer.id === "classifier" ? "runs first" : "decides"}
-                    </Badge>
-                  ) : null}
-                </div>
-              ))}
-              <p className="text-[11px] text-muted">
-                Display-only — soul.md pins and the live model catalogue are
-                evaluated server-side. The Logs screen shows the real decision
-                and why.
-              </p>
-            </div>
-          ) : null}
-          {probe.trim() && hints && hints.length > 0 ? (
-            <div className="flex flex-col gap-1.5 pt-1">
-              <span className="eyebrow">Learned experience</span>
-              {hints.slice(0, 3).map((h) => (
-                <div
-                  key={h.harness}
-                  className="flex items-center gap-2 text-[12px] text-muted"
-                >
+            <Input
+              value={probe}
+              onChange={(e) => setProbe(e.target.value)}
+              placeholder="Write a prompt, e.g. add a test for the parser"
+              aria-label="Test prompt"
+              className="h-9 text-[13px]"
+            />
+            {probe.trim() ? (
+              probeResult ? (
+                <div className="flex items-center gap-2 text-[13px]">
+                  <Eye className="size-3.5 text-accent" />
+                  <span className="text-muted">Goes to</span>
+                  <Badge tone="accent">{probeResult.taskType}</Badge>
                   <span className="font-mono text-[12px] text-ink">
-                    {h.harness}
-                  </span>
-                  <span>
-                    {(h.successRate * 100).toFixed(0)}% over {h.samples}{" "}
-                    {h.samples === 1 ? "run" : "runs"}
+                    {HARNESS_LABELS[
+                      probeResult.harness as (typeof HARNESS_IDS)[number]
+                    ] ?? probeResult.harness}
+                    {probeResult.model ? ` · ${probeResult.model}` : ""}
                   </span>
                 </div>
-              ))}
-            </div>
-          ) : null}
+              ) : (
+                <p className="text-[13px] text-warn">
+                  No rule matches, and there is no default rule — the preferred
+                  harness below would take it.
+                </p>
+              )
+            ) : (
+              <p className="text-[12px] text-muted">
+                Matched in the order below, first hit wins — the same order the
+                server uses.
+              </p>
+            )}
+            {layerTrace ? (
+              <div className="flex flex-col gap-1.5 pt-1">
+                <span className="eyebrow">Layers, in server order</span>
+                {layerTrace.map((layer) => (
+                  <div
+                    key={layer.id}
+                    className="flex items-center gap-2 text-[12px]"
+                  >
+                    {layer.id === "llm" ? (
+                      <Sparkles className="size-3.5 text-accent shrink-0" />
+                    ) : layer.id === "classifier" ? (
+                      <Zap className="size-3.5 text-accent shrink-0" />
+                    ) : (
+                      <Eye className="size-3.5 text-faint shrink-0" />
+                    )}
+                    <span className="font-mono text-[11px] text-muted w-20 shrink-0">
+                      {layer.id}
+                    </span>
+                    <span
+                      className={cn(layer.active ? "text-ink" : "text-muted")}
+                    >
+                      {layer.label}
+                    </span>
+                    {layer.active ? (
+                      <Badge tone="accent">
+                        {layer.id === "classifier" ? "runs first" : "decides"}
+                      </Badge>
+                    ) : null}
+                  </div>
+                ))}
+                <p className="text-[11px] text-muted">
+                  Display-only — soul.md pins and the live model catalogue are
+                  evaluated server-side. The Logs screen shows the real decision
+                  and why.
+                </p>
+              </div>
+            ) : null}
+            {probe.trim() && hints && hints.length > 0 ? (
+              <div className="flex flex-col gap-1.5 pt-1">
+                <span className="eyebrow">Learned experience</span>
+                {hints.slice(0, 3).map((h) => (
+                  <div
+                    key={h.harness}
+                    className="flex items-center gap-2 text-[12px] text-muted"
+                  >
+                    <span className="font-mono text-[12px] text-ink">
+                      {h.harness}
+                    </span>
+                    <span>
+                      {(h.successRate * 100).toFixed(0)}% over {h.samples}{" "}
+                      {h.samples === 1 ? "run" : "runs"}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            ) : null}
           </section>
         </div>
       </Card>
@@ -874,9 +878,7 @@ function ModelSelect({
     list.push(m);
     byProvider.set(m.provider, list);
   }
-  const providers = [...byProvider.keys()].sort((a, b) =>
-    a.localeCompare(b),
-  );
+  const providers = [...byProvider.keys()].sort((a, b) => a.localeCompare(b));
 
   return (
     <>
@@ -977,7 +979,8 @@ export function explainRoute(
   return [
     {
       id: "soul",
-      label: "A category → harness pin in soul.md wins outright, if one matches",
+      label:
+        "A category → harness pin in soul.md wins outright, if one matches",
       active: false,
     },
     {

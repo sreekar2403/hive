@@ -574,10 +574,7 @@ type FieldSet<T> = {
 function LoopFields({ data, set }: FieldSet<LoopNodeData>) {
   return (
     <>
-      <Field
-        label="Items"
-        hint="One per line, or a JSON array expression."
-      >
+      <Field label="Items" hint="One per line, or a JSON array expression.">
         {(id) => (
           <Textarea
             id={id}
@@ -618,11 +615,16 @@ function DelayFields({ data, set }: FieldSet<DelayNodeData>) {
             min={0}
             step={5}
             value={data.waitSec}
-            onChange={(e) => set({ waitSec: Math.max(0, Number(e.target.value) || 0) })}
+            onChange={(e) =>
+              set({ waitSec: Math.max(0, Number(e.target.value) || 0) })
+            }
           />
         )}
       </Field>
-      <Field label="Wait for" hint="Optional signal name. Blank means a fixed delay.">
+      <Field
+        label="Wait for"
+        hint="Optional signal name. Blank means a fixed delay."
+      >
         {(id) => (
           <Input
             id={id}
@@ -674,7 +676,10 @@ function ReviewerFields({ data, set }: FieldSet<ReviewerNodeData>) {
         onHarness={(harness) => set({ harness, model: "" })}
         onModel={(model) => set({ model })}
       />
-      <Field label="Rubric" hint="What the judge checks in the previous result.">
+      <Field
+        label="Rubric"
+        hint="What the judge checks in the previous result."
+      >
         {(id) => (
           <Textarea
             id={id}
@@ -720,10 +725,7 @@ function ChatOutputFields({ data, set }: FieldSet<ChatOutputNodeData>) {
   );
 }
 
-function PromptTemplateFields({
-  data,
-  set,
-}: FieldSet<PromptTemplateNodeData>) {
+function PromptTemplateFields({ data, set }: FieldSet<PromptTemplateNodeData>) {
   return (
     <Field label="Template" hint="Variables in {{braces}} become inputs.">
       {(id) => (
@@ -802,7 +804,10 @@ function NoteFields({ data, set }: FieldSet<NoteNodeData>) {
 
 function FileReadFields({ data, set }: FieldSet<FileReadNodeData>) {
   return (
-    <Field label="Pattern" hint="File path, glob, folder, or absolute path. Relative stays in the project.">
+    <Field
+      label="Pattern"
+      hint="File path, glob, folder, or absolute path. Relative stays in the project."
+    >
       {(id) => (
         <Input
           id={id}
@@ -1041,10 +1046,7 @@ function NotifyFields({ data, set }: FieldSet<NotifyNodeData>) {
   );
 }
 
-function VectorSearchFields({
-  data,
-  set,
-}: FieldSet<VectorSearchNodeData>) {
+function VectorSearchFields({ data, set }: FieldSet<VectorSearchNodeData>) {
   return (
     <>
       <Field label="Query" hint="Searched against Second Brain memory.">

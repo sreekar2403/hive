@@ -1,21 +1,37 @@
 import { describe, expect, it } from "vitest";
 import { contrastRatio } from "./color";
-import {
-  THEME_META,
-  THEME_ORDER,
-  getPalette,
-  themeGroups,
-} from "./registry";
+import { THEME_META, THEME_ORDER, getPalette, themeGroups } from "./registry";
 import { THEME_IDS, type HivePalette } from "./types";
 
 const TOKEN_KEYS = [
-  "bg", "surface", "surface2", "surface3", "border", "borderStrong",
-  "text", "textMuted", "textFaint",
-  "accent", "accentHover", "accentFg", "accentSoft", "accentLine",
-  "success", "successSoft", "info", "infoSoft",
-  "warn", "warnSoft", "danger", "dangerSoft",
-  "shadow", "shadowLg",
-  "agentOpencode", "agentClaude", "agentPi", "agentHive",
+  "bg",
+  "surface",
+  "surface2",
+  "surface3",
+  "border",
+  "borderStrong",
+  "text",
+  "textMuted",
+  "textFaint",
+  "accent",
+  "accentHover",
+  "accentFg",
+  "accentSoft",
+  "accentLine",
+  "success",
+  "successSoft",
+  "info",
+  "infoSoft",
+  "warn",
+  "warnSoft",
+  "danger",
+  "dangerSoft",
+  "shadow",
+  "shadowLg",
+  "agentOpencode",
+  "agentClaude",
+  "agentPi",
+  "agentHive",
 ] as const satisfies readonly (keyof HivePalette)[];
 
 const MODES = ["light", "dark"] as const;
@@ -40,9 +56,7 @@ describe("theme registry", () => {
             // Box-shadow stacks are free-form but must stay rgb()-based.
             expect(v, `${id}/${mode}/${key}`).toContain("rgb(");
           } else {
-            expect(v, `${id}/${mode}/${key}`).toMatch(
-              /^(#[0-9a-f]{6}|rgb\()/,
-            );
+            expect(v, `${id}/${mode}/${key}`).toMatch(/^(#[0-9a-f]{6}|rgb\()/);
           }
         }
         expect(p.colorScheme, `${id}/${mode}`).toBe(mode);
@@ -75,8 +89,7 @@ describe("theme registry", () => {
       warnSoft: "rgb(150 105 15 / 0.13)",
       danger: "#b23b31",
       dangerSoft: "rgb(178 59 49 / 0.11)",
-      shadow:
-        "0 1px 2px rgb(21 24 29 / 0.06), 0 4px 12px rgb(21 24 29 / 0.05)",
+      shadow: "0 1px 2px rgb(21 24 29 / 0.06), 0 4px 12px rgb(21 24 29 / 0.05)",
       shadowLg: "0 8px 32px rgb(21 24 29 / 0.14)",
       agentOpencode: "#1f8f77",
       agentClaude: "#c2532a",

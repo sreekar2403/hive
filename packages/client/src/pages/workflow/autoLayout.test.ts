@@ -5,9 +5,17 @@ import type { HiveEdge, HiveNode } from "./types";
 /** Shape of a server-drafted graph (see POST /api/workflows/generate). */
 function serverGraph(): { nodes: HiveNode[]; edges: HiveEdge[] } {
   const nodes = [
-    { id: "n1", type: "trigger", data: { label: "Nightly", triggerKind: "cron" } },
+    {
+      id: "n1",
+      type: "trigger",
+      data: { label: "Nightly", triggerKind: "cron" },
+    },
     { id: "n2", type: "agentTask", data: { label: "Run tests", prompt: "x" } },
-    { id: "n3", type: "approval", data: { label: "Approve", instructions: "y" } },
+    {
+      id: "n3",
+      type: "approval",
+      data: { label: "Approve", instructions: "y" },
+    },
     { id: "n4", type: "fileWrite", data: { label: "Save", path: "r.md" } },
   ].map((n, i) => ({
     ...n,

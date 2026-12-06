@@ -435,7 +435,9 @@ export class Router {
     try {
       const pred = this.laya
         ? await this.laya.predict(query).catch(() => null)
-        : await getClassifier(backend, timeoutMs).predict(query).catch(() => null);
+        : await getClassifier(backend, timeoutMs)
+            .predict(query)
+            .catch(() => null);
       if (!pred) return null;
       if (pred.categoryConfidence < threshold) return null;
       const harness = mapCategoryToHarness(
@@ -447,7 +449,8 @@ export class Router {
       // needsStrongModel tier mapping (only applies when llm.selectModel is on
       // and no harness/provider/model was pinned by the composer).
       const needsStrong = pred.needsStrongModel;
-      const tier = needsStrong >= 1.2 ? "strong" : needsStrong <= 0.6 ? "fast" : "default";
+      const tier =
+        needsStrong >= 1.2 ? "strong" : needsStrong <= 0.6 ? "fast" : "default";
       return {
         harness,
         model: this.getDefaultModel(harness),
@@ -481,7 +484,9 @@ export class Router {
     try {
       pred = this.laya
         ? await this.laya.predict(query).catch(() => null)
-        : await getClassifier(settings.backend ?? "laya", timeoutMs).predict(query).catch(() => null);
+        : await getClassifier(settings.backend ?? "laya", timeoutMs)
+            .predict(query)
+            .catch(() => null);
     } catch {
       return null;
     }
@@ -491,7 +496,8 @@ export class Router {
     if (this.config.routing.layaVerify?.advisoryRisk) {
       if (pred.destructive >= 0.7)
         riskFlags.push(`classifier:destructive ${pred.destructive.toFixed(2)}`);
-      if (pred.risk >= 1.6) riskFlags.push(`classifier:risk ${pred.risk.toFixed(2)}`);
+      if (pred.risk >= 1.6)
+        riskFlags.push(`classifier:risk ${pred.risk.toFixed(2)}`);
     }
 
     const agrees =
@@ -521,7 +527,10 @@ export class Router {
       };
     }
 
-    if (pred.categoryConfidence >= (this.config.routing.layaVerify?.disagreeThreshold ?? 0.85)) {
+    if (
+      pred.categoryConfidence >=
+      (this.config.routing.layaVerify?.disagreeThreshold ?? 0.85)
+    ) {
       log("warn", "router", "Classifier disagrees with LLM route", {
         context: { llm: llm.harness, classifier: pred.category },
       });

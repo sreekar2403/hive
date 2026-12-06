@@ -18,7 +18,9 @@ class LayaClassifierAdapter implements HiveClassifier {
   readonly id = "laya";
   constructor(private timeoutMs = 1500) {}
   async predict(task: string): Promise<ClassifierPrediction | null> {
-    const pred = await new SubprocessLayaPredictor(this.timeoutMs).predict(task);
+    const pred = await new SubprocessLayaPredictor(this.timeoutMs).predict(
+      task,
+    );
     if (!pred) return null;
     return {
       category: pred.category,
@@ -34,7 +36,10 @@ class LayaClassifierAdapter implements HiveClassifier {
 }
 
 /** Registry: getClassifier(backend) returns HiveClassifier; unknown → NullClassifier. */
-export function getClassifier(backend: string, timeoutMs = 1500): HiveClassifier {
+export function getClassifier(
+  backend: string,
+  timeoutMs = 1500,
+): HiveClassifier {
   switch (backend) {
     case "laya":
       return new LayaClassifierAdapter(timeoutMs);

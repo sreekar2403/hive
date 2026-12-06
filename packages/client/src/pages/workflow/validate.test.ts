@@ -67,9 +67,7 @@ describe("new-kind validation", () => {
       [edge("t", "a"), edge("a", "t")],
     );
     expect(
-      issues.some(
-        (i) => i.severity === "warning" && i.message.includes("{{"),
-      ),
+      issues.some((i) => i.severity === "warning" && i.message.includes("{{")),
     ).toBe(true);
   });
 
