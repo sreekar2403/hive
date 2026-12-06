@@ -1,9 +1,15 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import fs from "fs";
+import os from "os";
+import path from "path";
 import {
   checkForUpdate,
   compareVersions,
+  detectRepoSlug,
+  findRepoRoot,
   getUpdateStatus,
   parseRepoSlug,
+  readLocalVersion,
   resetUpdateCache,
   upgradeCommand,
   type FetchLike,
@@ -291,5 +297,116 @@ describe("getUpdateStatus", () => {
 
     // One check is two calls (repo metadata + releases), not six.
     expect(calls.filter((u) => u.includes("/releases/latest")).length).toBe(1);
+  });
+});
+
+describe("findRepoRoot", () => {
+  let dir: string;
+
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "hive-root-"));
+  });
+
+  it("finds the checkout root by walking up to the hive package.json", () => {
+    const root = findRepoRoot();
+    expect(root).not.toBeNull();
+    const pkg = JSON.parse(
+      fs.readFileSync(path.join(root!, "package.json"), "utf8"),
+    );
+    expect(pkg.name).toBe("hive");
+    expect(pkg.bin).toBeTruthy();
+  });
+
+  it("accepts an explicit start directory inside the checkout", () => {
+    const root = findRepoRoot(path.join(__dirname, "models"));
+    expect(root).not.toBeNull();
+    expect(
+      JSON.parse(fs.readFileSync(path.join(root!, "package.json"), "utf8"))
+        .name,
+    ).toBe("hive");
+  });
+
+  it("returns null rather than throwing on a broken package.json", () => {
+    fs.writeFileSync(path.join(dir, "package.json"), "{ not json");
+    expect(findRepoRoot(dir)).toBeNull();
+  });
+
+  it("returns null when nothing named hive is anywhere above", () => {
+    // A throwaway directory whose ancestors have no hive package.json.
+    const deep = path.join(dir, "a", "b", "c");
+    fs.mkdirSync(deep, { recursive: true });
+    expect(findRepoRoot(deep)).toBeNull();
+  });
+
+  it("skips a package.json that is not hive's", () => {
+    fs.writeFileSync(
+      path.join(dir, "package.json"),
+      JSON.stringify({ name: "something-else", bin: { x: "x.js" } }),
+    );
+    expect(findRepoRoot(dir)).toBeNull();
+  });
+});
+
+describe("readLocalVersion", () => {
+  let dir: string;
+
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "hive-ver-"));
+  });
+
+  afterEach(() => {
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("returns the fallback when there is no root", () => {
+    expect(readLocalVersion(null)).toEqual({
+      version: "0.0.0",
+      commit: null,
+      branch: null,
+      dirty: false,
+    });
+  });
+
+  it("reads the version from the package.json it is pointed at", () => {
+    fs.writeFileSync(
+      path.join(dir, "package.json"),
+      JSON.stringify({ name: "hive", version: "9.9.9" }),
+    );
+    expect(readLocalVersion(dir).version).toBe("9.9.9");
+  });
+
+  it("keeps the fallback when the package.json is unreadable or versionless", () => {
+    expect(readLocalVersion(dir).version).toBe("0.0.0");
+
+    fs.writeFileSync(
+      path.join(dir, "package.json"),
+      JSON.stringify({ name: "hive" }),
+    );
+    expect(readLocalVersion(dir).version).toBe("0.0.0");
+
+    fs.writeFileSync(path.join(dir, "package.json"), "{ not json");
+    expect(readLocalVersion(dir).version).toBe("0.0.0");
+  });
+
+  it("reports a non-string version as the fallback", () => {
+    fs.writeFileSync(
+      path.join(dir, "package.json"),
+      JSON.stringify({ name: "hive", version: 42 }),
+    );
+    expect(readLocalVersion(dir).version).toBe("0.0.0");
+  });
+});
+
+describe("detectRepoSlug", () => {
+  it("returns null when there is no root to ask", () => {
+    expect(detectRepoSlug(null)).toBeNull();
+  });
+
+  it("reads the slug from this checkout's origin remote", () => {
+    const root = findRepoRoot();
+    expect(root).not.toBeNull();
+    // The real remote of this repository — a fork must check itself.
+    const slug = detectRepoSlug(root);
+    expect(slug).toMatch(/^[^/]+\/[^/]+$/);
   });
 });

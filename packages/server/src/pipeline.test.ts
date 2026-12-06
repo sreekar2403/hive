@@ -1,4 +1,7 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
+import fs from "fs";
+import os from "os";
+import path from "path";
 import {
   detectTestCommand,
   reviewDiff,
@@ -264,11 +267,58 @@ describe("reviewDiff", () => {
       true,
     );
   });
+
+  it("rejects leftover merge conflict markers", () => {
+    const verdict = reviewDiff("+<<<<<<< HEAD\n+const x = 1;\n");
+    expect(verdict.approved).toBe(false);
+    expect(verdict.reason).toMatch(/conflict markers/i);
+
+    expect(reviewDiff("+=======\n").approved).toBe(false);
+    expect(reviewDiff("+>>>>>>> branch-name\n").approved).toBe(false);
+  });
+
+  it("rejects a skipped test", () => {
+    const verdict = reviewDiff('+describe.skip("later", () => {});\n');
+    expect(verdict.approved).toBe(false);
+    expect(verdict.reason).toMatch(/focused or skipped/i);
+  });
+
+  it("truncates a long offending line in the reason", () => {
+    const long = `+// FIXME ${"x".repeat(200)}`;
+    const verdict = reviewDiff(`${long}\n`);
+    expect(verdict.approved).toBe(false);
+    expect(verdict.reason.length).toBeLessThan(200);
+    expect(verdict.reason).toContain("FIXME");
+  });
+
+  it("only inspects added lines, not context or removals", () => {
+    const diff = [
+      " context line with debugger",
+      "-removed debugger;",
+      "+const fine = true;",
+    ].join("\n");
+    expect(reviewDiff(diff).approved).toBe(true);
+  });
 });
 
 describe("detectTestCommand", () => {
+  let dir: string;
+
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "hive-testcmd-"));
+  });
+
+  afterEach(() => {
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  const write = (name: string, contents: string) => {
+    fs.writeFileSync(path.join(dir, name), contents);
+  };
+
   it("returns null for a directory with no project in it", () => {
     expect(detectTestCommand("/definitely/not/a/repo")).toBeNull();
+    expect(detectTestCommand(dir)).toBeNull();
   });
 
   it("finds this repo's own test command", () => {
@@ -278,5 +328,53 @@ describe("detectTestCommand", () => {
       "$1",
     );
     expect(detectTestCommand(root)).toBe("pnpm test");
+  });
+
+  it("picks the package manager from the lockfile present", () => {
+    write("package.json", JSON.stringify({ scripts: { test: "vitest run" } }));
+    expect(detectTestCommand(dir)).toBe("npm test");
+
+    write("pnpm-lock.yaml", "");
+    expect(detectTestCommand(dir)).toBe("pnpm test");
+
+    fs.rmSync(path.join(dir, "pnpm-lock.yaml"));
+    write("yarn.lock", "");
+    expect(detectTestCommand(dir)).toBe("yarn test");
+  });
+
+  it("ignores the placeholder test script npm init writes", () => {
+    write(
+      "package.json",
+      JSON.stringify({
+        scripts: { test: 'echo "Error: no test specified" && exit 1' },
+      }),
+    );
+    expect(detectTestCommand(dir)).toBeNull();
+  });
+
+  it("treats a package.json with no scripts, or unreadable, as no command", () => {
+    write("package.json", JSON.stringify({ name: "x" }));
+    expect(detectTestCommand(dir)).toBeNull();
+
+    write("package.json", "{ not json");
+    expect(detectTestCommand(dir)).toBeNull();
+  });
+
+  it("detects non-JS projects by their manifest", () => {
+    write("Cargo.toml", "[package]");
+    expect(detectTestCommand(dir)).toBe("cargo test");
+
+    fs.rmSync(path.join(dir, "Cargo.toml"));
+    write("go.mod", "module example.com/x");
+    expect(detectTestCommand(dir)).toBe("go test ./...");
+
+    fs.rmSync(path.join(dir, "go.mod"));
+    write("pytest.ini", "[pytest]");
+    expect(detectTestCommand(dir)).toBe("pytest");
+  });
+
+  it("detects pytest from pyproject.toml too", () => {
+    write("pyproject.toml", "[tool.pytest]");
+    expect(detectTestCommand(dir)).toBe("pytest");
   });
 });

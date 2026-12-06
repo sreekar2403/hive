@@ -1,10 +1,19 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi, afterAll } from "vitest";
+import fs from "fs";
+import os from "os";
+import path from "path";
 import {
   branchNameFor,
   commitAll,
+  createWorktree,
+  removeWorktree,
+  worktreeRoot,
+  isGitRepo,
+  hasChanges,
   listWorktrees,
   mergeAll,
   mergeBranch,
+  runGit,
   type GitRunner,
 } from "./branches";
 
@@ -218,5 +227,149 @@ describe("listWorktrees", () => {
       "worktree list": { ok: false, output: "not a git repository" },
     });
     expect(listWorktrees("/repo", git)).toEqual([]);
+  });
+
+  it("keeps a trailing entry with no blank line after it", () => {
+    const git = fakeGit({
+      "worktree list": {
+        ok: true,
+        output:
+          "worktree /repo\nHEAD abc\n\nworktree /wt/hive_x\nbranch refs/heads/hive/x",
+      },
+    });
+    expect(listWorktrees("/repo", git)).toEqual([
+      { path: "/wt/hive_x", branch: "hive/x" },
+    ]);
+  });
+
+  it("drops worktrees that are not hive's to manage", () => {
+    const git = fakeGit({
+      "worktree list": {
+        ok: true,
+        output: "worktree /wt/other\nbranch refs/heads/someone-elses\n\n",
+      },
+    });
+    expect(listWorktrees("/repo", git)).toEqual([]);
+  });
+});
+
+describe("worktree helpers", () => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), "hive-wt-"));
+
+  afterAll(() => {
+    fs.rmSync(repo, { recursive: true, force: true });
+  });
+
+  it("places worktrees beside the repo, never inside it", () => {
+    expect(worktreeRoot("/repo")).toBe(path.join("/repo", ".hive-worktrees"));
+  });
+
+  it("isGitRepo reflects the runner's answer", () => {
+    expect(isGitRepo("/repo", fakeGit({}))).toBe(true);
+    const failing: GitRunner = () => ({ ok: false, output: "no" });
+    expect(isGitRepo("/repo", failing)).toBe(false);
+  });
+
+  it("createWorktree refuses a path that is not a repository", () => {
+    const notRepo: GitRunner = () => ({ ok: false, output: "fatal" });
+    const result = createWorktree(
+      path.join(repo, "missing"),
+      "hive/x",
+      undefined,
+      notRepo,
+    );
+    expect(result.ok).toBe(false);
+    expect(result.error).toContain("not a git working tree");
+  });
+
+  it("createWorktree refuses to reuse a directory from an interrupted run", () => {
+    const branch = "hive/existing";
+    const dir = path.join(worktreeRoot(repo), branch.replace(/[/\\]/g, "_"));
+    fs.mkdirSync(dir, { recursive: true });
+
+    const git = fakeGit({});
+    const result = createWorktree(repo, branch, undefined, git);
+    expect(result.ok).toBe(false);
+    expect(result.error).toContain("already exists");
+
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("createWorktree passes the base ref only when one was given", () => {
+    const log: string[][] = [];
+    const git = fakeGit({}, log);
+    const withBase = createWorktree(repo, "hive/with-base", "abc123", git);
+    expect(withBase.ok).toBe(true);
+    expect(withBase.worktree).toEqual({
+      branch: "hive/with-base",
+      path: path.join(worktreeRoot(repo), "hive_with-base"),
+    });
+
+    const noBase = createWorktree(repo, "hive/no-base", undefined, git);
+    expect(noBase.ok).toBe(true);
+
+    // First call is the is-git-repo probe, second is the add itself.
+    expect(log[1]).toEqual([
+      "worktree",
+      "add",
+      "-b",
+      "hive/with-base",
+      path.join(worktreeRoot(repo), "hive_with-base"),
+      "abc123",
+    ]);
+    expect(log[3]).not.toContain("abc123");
+  });
+
+  it("createWorktree surfaces git's own error when the add fails", () => {
+    const git: GitRunner = (args) =>
+      args[0] === "worktree"
+        ? { ok: false, output: "fatal: branch already exists" }
+        : { ok: true, output: "true" };
+    const result = createWorktree(repo, "hive/dup", undefined, git);
+    expect(result.ok).toBe(false);
+    expect(result.error).toContain("branch already exists");
+  });
+
+  it("removeWorktree only forces when told to", () => {
+    const calls: string[][] = [];
+    const git = fakeGit({}, calls);
+
+    expect(removeWorktree(repo, "/wt/hive_a", false, git).ok).toBe(true);
+    expect(removeWorktree(repo, "/wt/hive_a", true, git).ok).toBe(true);
+
+    expect(calls[0]).toEqual(["worktree", "remove", "/wt/hive_a"]);
+    expect(calls[1]).toEqual(["worktree", "remove", "/wt/hive_a", "--force"]);
+  });
+
+  it("removeWorktree reports git's failure", () => {
+    const git: GitRunner = () => ({ ok: false, output: "is dirty" });
+    const result = removeWorktree(repo, "/wt/hive_a", true, git);
+    expect(result.ok).toBe(false);
+    expect(result.error).toBe("is dirty");
+  });
+
+  it("hasChanges reads git status, and is false when git cannot answer", () => {
+    const answering =
+      (output: string): GitRunner =>
+      () => ({ ok: true, output });
+    expect(hasChanges("/wt", answering(" M a.ts"))).toBe(true);
+    expect(hasChanges("/wt", answering(""))).toBe(false);
+    expect(hasChanges("/wt", answering("   \n"))).toBe(false);
+
+    const failing: GitRunner = () => ({ ok: false, output: "boom" });
+    expect(hasChanges("/wt", failing)).toBe(false);
+  });
+
+  it("runGit reports a failing command as a result, not a throw", () => {
+    // A command that does not exist: execFileSync throws, runGit catches.
+    const missing = runGit(["--definitely-not-a-git-flag"], repo);
+    expect(missing.ok).toBe(false);
+    expect(missing.output.length).toBeGreaterThan(0);
+  });
+
+  it("runGit reports a missing binary without throwing", () => {
+    const result = runGit(["status"], path.join(repo, "nope"));
+    expect(result.ok).toBe(false);
+    expect(result.output.length).toBeGreaterThan(0);
   });
 });
