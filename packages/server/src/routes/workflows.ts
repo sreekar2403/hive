@@ -1,19 +1,163 @@
 import { Router, Request, Response } from "express";
 import { randomUUID } from "crypto";
 import { getDb } from "../db/database";
+import {
+  GenerateError,
+  generateWorkflowGraph,
+} from "../workflows/generate";
+import {
+  WorkflowRunError,
+  approveStep,
+  cancelRun,
+  denyStep,
+  destructivePatternsFromConfig,
+  launchWorkflowRun,
+} from "../workflows/executor";
+import {
+  getWorkflowRun,
+  listWorkflowRuns,
+} from "../db/workflowRuns";
 
 const router: Router = Router();
 
+// NOTE: registered before "/:id" — Express matches in order and "generate"
+// would otherwise be read as a workflow id.
+router.post("/generate", async (req: Request, res: Response) => {
+  const { description, harness, model, maxNodes } = req.body ?? {};
+  try {
+    const graph = await generateWorkflowGraph({
+      description: typeof description === "string" ? description : "",
+      harness: typeof harness === "string" ? harness : undefined,
+      model: typeof model === "string" ? model : undefined,
+      maxNodes: typeof maxNodes === "number" ? maxNodes : undefined,
+    });
+    res.json(graph);
+  } catch (err) {
+    if (err instanceof GenerateError) {
+      return res.status(err.status).json({ error: err.message });
+    }
+    res.status(500).json({ error: "Workflow generation failed" });
+  }
+});
+
+// Shared by the manual-run route and the cron path (see cronRunner): both
+// must gate destructive commands on the configured patterns. Fails closed.
+function runDeps(): { destructivePatterns: string[] } {
+  return { destructivePatterns: destructivePatternsFromConfig() };
+}
+
+function runError(res: Response, err: unknown): void {
+  if (err instanceof WorkflowRunError) {
+    res.status(err.status).json({ error: err.message });
+    return;
+  }
+  res.status(500).json({
+    error: err instanceof Error ? err.message : "Workflow run failed",
+  });
+}
+
+// POST /api/workflows/:id/run — claims a run and returns it at once; the
+// graph runs detached. 202 carries a live run, never a finished one.
+router.post("/:id/run", (req: Request, res: Response) => {
+  const db = getDb();
+  const workflow = db
+    .prepare("SELECT * FROM workflows WHERE id = ?")
+    .get(req.params.id) as { project_id?: string | null } | undefined;
+  if (!workflow) return res.status(404).json({ error: "Workflow not found." });
+  const input = typeof req.body?.input === "string" ? req.body.input : "";
+  try {
+    const runId = launchWorkflowRun(
+      {
+        workflowId: req.params.id,
+        trigger: "manual",
+        projectId: workflow.project_id ?? null,
+        input,
+      },
+      runDeps(),
+    );
+    res.status(202).json({ run: getWorkflowRun(runId) });
+  } catch (err) {
+    runError(res, err);
+  }
+});
+
+// GET /api/workflows/:id/runs — run history, newest first.
+router.get("/:id/runs", (req: Request, res: Response) => {
+  const limit =
+    typeof req.query.limit === "string" ? Number(req.query.limit) || 20 : 20;
+  res.json({ runs: listWorkflowRuns(req.params.id, Math.min(100, Math.max(1, limit))) });
+});
+
+// GET /api/workflows/runs/:runId — run detail with steps.
+router.get("/runs/:runId", (req: Request, res: Response) => {
+  const run = getWorkflowRun(req.params.runId);
+  if (!run) return res.status(404).json({ error: "Run not found." });
+  res.json({ run, steps: run.steps });
+});
+
+// POST /api/workflows/runs/:runId/steps/:nodeId/approve|deny
+router.post("/runs/:runId/steps/:nodeId/approve", async (req: Request, res: Response) => {
+  try {
+    const note = typeof req.body?.note === "string" ? req.body.note : undefined;
+    await approveStep(req.params.runId, req.params.nodeId, note);
+    res.json({ ok: true });
+  } catch (err) {
+    runError(res, err);
+  }
+});
+
+router.post("/runs/:runId/steps/:nodeId/deny", async (req: Request, res: Response) => {
+  try {
+    const note = typeof req.body?.note === "string" ? req.body.note : undefined;
+    await denyStep(req.params.runId, req.params.nodeId, note);
+    res.json({ ok: true });
+  } catch (err) {
+    runError(res, err);
+  }
+});
+
+// POST /api/workflows/runs/:runId/cancel
+router.post("/runs/:runId/cancel", async (req: Request, res: Response) => {
+  try {
+    await cancelRun(req.params.runId);
+    res.json({ ok: true });
+  } catch (err) {
+    runError(res, err);
+  }
+});
+
+function projectExists(id: string): boolean {
+  return !!getDb().prepare("SELECT id FROM projects WHERE id = ?").get(id);
+}
+
+function parseProjectId(value: unknown): string | null {
+  return typeof value === "string" && value ? value : null;
+}
+
 router.get("/", (req: Request, res: Response) => {
   const db = getDb();
+  const projectId =
+    typeof req.query.projectId === "string" && req.query.projectId
+      ? req.query.projectId
+      : null;
   const total = (
-    db.prepare("SELECT COUNT(*) as total FROM workflows").get() as {
-      total: number;
-    }
+    projectId
+      ? (db
+          .prepare("SELECT COUNT(*) as total FROM workflows WHERE project_id = ?")
+          .get(projectId) as { total: number })
+      : (db.prepare("SELECT COUNT(*) as total FROM workflows").get() as {
+          total: number;
+        })
   ).total;
-  const workflows = db
-    .prepare("SELECT * FROM workflows ORDER BY created_at DESC")
-    .all();
+  const workflows = (
+    projectId
+      ? db
+          .prepare(
+            "SELECT * FROM workflows WHERE project_id = ? ORDER BY created_at DESC",
+          )
+          .all(projectId)
+      : db.prepare("SELECT * FROM workflows ORDER BY created_at DESC").all()
+  ) as any[];
   res.json({
     workflows: workflows.map((w: any) => ({
       ...w,
@@ -38,21 +182,39 @@ router.get("/:id", (req: Request, res: Response) => {
 });
 
 router.post("/", (req: Request, res: Response) => {
-  const { name, nodes = [], edges = [] } = req.body;
+  const { name, nodes = [], edges = [], projectId } = req.body;
   if (!name) return res.status(400).json({ error: "Name is required" });
+  const projectIdVal = parseProjectId(projectId);
+  if (projectIdVal && !projectExists(projectIdVal)) {
+    return res.status(400).json({ error: "Unknown projectId." });
+  }
   const db = getDb();
   const id = randomUUID();
   const now = Date.now();
   db.prepare(
-    "INSERT INTO workflows (id, name, nodes, edges, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
-  ).run(id, name, JSON.stringify(nodes), JSON.stringify(edges), now, now);
-  res
-    .status(201)
-    .json({ id, name, nodes, edges, created_at: now, updated_at: now });
+    "INSERT INTO workflows (id, name, nodes, edges, project_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+  ).run(
+    id,
+    name,
+    JSON.stringify(nodes),
+    JSON.stringify(edges),
+    projectIdVal,
+    now,
+    now,
+  );
+  res.status(201).json({
+    id,
+    name,
+    nodes,
+    edges,
+    project_id: projectIdVal,
+    created_at: now,
+    updated_at: now,
+  });
 });
 
 router.put("/:id", (req: Request, res: Response) => {
-  const { name, nodes, edges } = req.body;
+  const { name, nodes, edges, projectId } = req.body;
   const db = getDb();
   const existing = db
     .prepare("SELECT * FROM workflows WHERE id = ?")
@@ -61,13 +223,22 @@ router.put("/:id", (req: Request, res: Response) => {
   const updatedName = name ?? existing.name;
   const updatedNodes = nodes ?? JSON.parse(existing.nodes || "[]");
   const updatedEdges = edges ?? JSON.parse(existing.edges || "[]");
+  let updatedProjectId = existing.project_id ?? null;
+  if (projectId !== undefined) {
+    const p = parseProjectId(projectId);
+    if (p && !projectExists(p)) {
+      return res.status(400).json({ error: "Unknown projectId." });
+    }
+    updatedProjectId = p;
+  }
   const now = Date.now();
   db.prepare(
-    "UPDATE workflows SET name = ?, nodes = ?, edges = ?, updated_at = ? WHERE id = ?",
+    "UPDATE workflows SET name = ?, nodes = ?, edges = ?, project_id = ?, updated_at = ? WHERE id = ?",
   ).run(
     updatedName,
     JSON.stringify(updatedNodes),
     JSON.stringify(updatedEdges),
+    updatedProjectId,
     now,
     req.params.id,
   );
@@ -76,6 +247,7 @@ router.put("/:id", (req: Request, res: Response) => {
     name: updatedName,
     nodes: updatedNodes,
     edges: updatedEdges,
+    project_id: updatedProjectId,
     created_at: existing.created_at,
     updated_at: now,
   });

@@ -1,5 +1,7 @@
 # Hive
 
+[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/sreekar2403/hive)
+
 **Hive drives CLI coding agents the way a manager drives a team.** You describe a change; Hive
 decides which agent — and which model, on which provider — is right for it, runs it against a real
 git working tree, retries when it fails, and shows you what it did: tool calls, thinking, token
@@ -50,9 +52,31 @@ instead of eight terminals.
 
 ## What it looks like
 
-![The Hive dashboard: who is working, what is uncommitted, which harnesses are online](sample.png)
+[![Hive launch video — 20s, click for full version with sound](docs/assets/brag.gif)](https://github.com/sreekar2403/hive/releases/download/readme-assets/brag.mp4)
 
-> **Demo:** 30s capture of fan-out (one message → 3 sub-agents), attachments drag/drop, and Office floor live — coming in `docs/demo.gif`. Tracked in `CHANGELOG.md` Unreleased.
+## 5-minute start
+
+```bash
+pnpm install
+hive            # API + UI + desktop window — or `hive web` for browser-only
+```
+
+That's it. The first start writes `hive.config.json` from built-in defaults,
+so there is no config file to create by hand; `hive doctor` then lists the
+agent CLIs it found on your PATH. Install at least one (Claude Code, opencode,
+Codex, …) and routing picks it up. Open http://localhost:3000, or use the
+Electron window Hive opened.
+
+**Docker.** `pnpm build` compiles `packages/server/dist/index.js`, which is
+the Dockerfile's `CMD`:
+
+```bash
+docker build -t hive .
+docker run -p 3001:3001 -p 3000:3000 hive
+```
+
+`hive.config.json` is not required in the image — defaults apply until the
+first start creates it. Non-loopback binding requires `HIVE_AUTH_TOKEN`.
 
 ## Quick start
 
@@ -73,24 +97,70 @@ Then either use the window Hive opened, or visit <http://localhost:3000>.
 `hive doctor` checks the whole setup — Node version, ports, which agent CLIs it can find — and is
 the first thing to run when something doesn't come up.
 
+**No local install? Click the badge above** to open this repo in GitHub Codespaces — `pnpm install`
+runs automatically (see `.devcontainer/devcontainer.json`). Once it's ready, run `hive doctor` to see
+what CLIs it found, then `hive web` — a Codespace has no display, so the Electron window (plain
+`hive`) has nothing to open; `hive web` forwards port 3000 the same way any other Codespaces port
+does.
+
 ### The `hive` command
 
-| Command              | What it starts                                                           |
-| -------------------- | ------------------------------------------------------------------------ |
-| `hive`               | API server, Vite dev server, and the Electron window, as one process     |
-| `hive web`           | API server + UI; open <http://localhost:3000> yourself                   |
-| `hive server`        | API server only, on :3001                                                |
-| `hive stop`          | Frees Hive's ports, whatever is holding them                             |
-| `hive doctor`        | Checks this machine can run all of the above                             |
-| `hive doctor --deep` | Also runs one real prompt per CLI to prove its event stream still parses |
+| Command               | What it starts                                                            |
+| --------------------- | ------------------------------------------------------------------------- |
+| `hive`                | API server, Vite dev server, and the Electron window, as one process      |
+| `hive web`            | API server + UI; open <http://localhost:3000> yourself                    |
+| `hive server`         | API server only, on :3001                                                 |
+| `hive run "<prompt>"` | Runs one task headlessly against your current repo, no server or window   |
+| `hive mcp`            | Speaks MCP over stdio, for Claude Desktop, Claude Code, or any MCP client |
+| `hive stop`           | Frees Hive's ports, whatever is holding them                              |
+| `hive doctor`         | Checks this machine can run all of the above                              |
+| `hive doctor --deep`  | Also runs one real prompt per CLI to prove its event stream still parses  |
 
 Useful flags: `-p/--port` (API port), `--ui-port`, `--devtools`, `--no-window`, and for the doctor
-`--deep` / `--json`. `hive --help` has the full list.
+`--deep` / `--json`. `hive --help` has the full list; `hive run --help` covers `run`'s own flags.
 
-Every child process runs with the repo root as its working directory. That matters: the server
-resolves `hive.config.json` against `process.cwd()`, so starting the pieces by hand from elsewhere
-loads different configuration. `hive` guarantees the right cwd; if you start things manually, do it
-from the repo root.
+Every child process runs with the repo root as its working directory — except `run` and `mcp`, which
+run from wherever you invoke them, since both operate on _your_ current git working tree rather than
+the Hive checkout. Elsewhere it matters: the server resolves `hive.config.json` against
+`process.cwd()`, so starting the pieces by hand from elsewhere loads different configuration. `hive`
+guarantees the right cwd; if you start things manually, do it from the repo root.
+
+### Scripting and CI: `hive run`
+
+```bash
+hive run "fix the failing test"
+hive run "add input validation" --harness claude-code --model claude-code/claude-opus-4-6
+hive run "clean up dead code" --yes   # skip the destructive-command approval gate — no one to ask headlessly
+```
+
+Prints exactly one JSON object to stdout (`status`, `output`, `harness`, `model`, `filesChanged`,
+`error`) and nothing else; exit code is 0 on success, 1 otherwise. No server, no UI, no Electron —
+this is the same Orchestrator the app uses, driven directly, for scripts, CI, and evaluation.
+
+### Using Hive from an MCP client
+
+`hive mcp` exposes `hive_run` and `hive_list_harnesses` as MCP tools over stdio, so Claude Desktop,
+Claude Code, or any MCP-speaking IDE can dispatch a Hive task without touching the chat UI. Point a
+client at it the way you would any local MCP server, e.g. in Claude Code:
+
+```bash
+claude mcp add hive -- hive mcp
+```
+
+or in a JSON-based MCP client config:
+
+```json
+{ "mcpServers": { "hive": { "command": "hive", "args": ["mcp"] } } }
+```
+
+`hive_run` gives the agent it's driving genuine shell and git access to whatever repo it's pointed at
+— the same trust model as running `hive` itself, just reachable from somewhere else. A run is killed
+if it doesn't finish within `timeout` (defaults to 20 minutes) or if the MCP client disconnects mid-run,
+and calls that target the same working tree are queued rather than run concurrently. Because an MCP
+client is itself an LLM — and one reading repo content can be prompt-injected into calling `hive_run`
+with `yes: true` (which disables the destructive-command approval gate) against an arbitrary `cwd` —
+set `mcp.allowedRoots` in `hive.config.json` to the repos you actually want reachable this way; it's
+empty (unrestricted) by default. See `hive.config.example.json` for every setting and its default.
 
 ---
 
@@ -204,11 +274,19 @@ with no model to think with still routes, exactly as it did before any of this e
 
 ```
   soul      an explicit `category → harness` pin in soul.md        ← you wrote it
+  laya-fast local Laya decision model, high confidence skips LLM  ← no spend on hits
   llm       a model reads the task, with your soul.md preferences  ← everything else
   rules     the configurable keyword table (Settings → Task routing)
   semantic  term-overlap scoring, for prompts no rule matched
   default   the configured catch-all, then whatever is available
 ```
+
+**Laya fast-lane + verifier (optional, off by default).** `routing.laya.enabled` adds a local
+`convaiinnovations/laya` pre-router: 9-way category + complexity/strong-model/multi-file in one
+~33ms forward pass, cached like LLM decisions; `>= minConfidence` (0.85) skips the LLM call.
+`routing.layaVerify.enabled` re-checks each LLM decision (agree boosts +0.15, high-conf disagree
+caps at 0.6, destructive/risk is advisory only — the permission gate still owns blocking). Every
+Laya failure falls through silently. Detail: `docs/laya-router/ARCHITECTURE.md`.
 
 A pin naming a harness that isn't installed is ignored rather than obeyed into a failure — you
 pinned an intent, not a crash — and the layers below find something that can actually run.
@@ -442,6 +520,11 @@ HIVE_AUTH_TOKEN=$(openssl rand -hex 32) HIVE_HOST=0.0.0.0 hive server
 The client sends that token from `VITE_HIVE_TOKEN` at build time, or `localStorage["hive.token"]` at
 runtime.
 
+**Tunnels.** ngrok or cloudflared can expose that same port to the internet —
+run `hive server` behind one with `HIVE_AUTH_TOKEN` set and share the tunnel
+URL instead of opening your firewall. Treat the tunnel URL like a password:
+anyone who has it can reach the API.
+
 **Where state lives**
 
 | What                                               | Where                                 |
@@ -553,6 +636,13 @@ hive.config.json                     configuration, read and written by the app
 | "not a git repository"                     | The scope's folder isn't a repo. Changed-file detection needs one — that's why the General workspace `git init`s itself.       |
 | Ports already in use                       | `hive stop`, or start with `-p` / `--ui-port`.                                                                                 |
 | Settings look stale after editing the file | The config is a cached singleton. Restart the server, or edit through the Settings screen, which updates it in place.          |
+
+## Project
+
+- [Roadmap](ROADMAP.md) — near, medium and longer-term plans
+- [Release notes](RELEASENOTES.md) — how releases are cut from PR titles and
+  conventional commits
+- [Contributing](CONTRIBUTING.md) — how to propose a change
 
 ## License
 

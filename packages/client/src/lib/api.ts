@@ -119,7 +119,12 @@ export type HiveEventType =
   | "log"
   | "agent:activity"
   | "permission:request"
-  | "permission:resolved";
+  | "permission:resolved"
+  | "update:available"
+  | "workflow:run:started"
+  | "workflow:run:step"
+  | "workflow:run:finished"
+  | "workflow:run:approval";
 
 const EVENT_TYPES: HiveEventType[] = [
   "task:started",
@@ -134,6 +139,13 @@ const EVENT_TYPES: HiveEventType[] = [
   // Permission escalations, consumed by the Conference Room approvals UI.
   "permission:request",
   "permission:resolved",
+  // A newer Hive was published, consumed by the top bar's update notice.
+  "update:available",
+  // Workflow run progress, consumed by the builder's run panel + canvas.
+  "workflow:run:started",
+  "workflow:run:step",
+  "workflow:run:finished",
+  "workflow:run:approval",
 ];
 
 export type StreamStatus = "connecting" | "open" | "offline";

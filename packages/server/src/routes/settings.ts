@@ -170,6 +170,76 @@ function validatePartialConfig(body: any): void {
     }
   }
 
+  if (body.routing?.laya !== undefined) {
+    const l = body.routing.laya as Record<string, unknown>;
+    if ("enabled" in l && typeof l.enabled !== "boolean") {
+      throw new Error("routing.laya.enabled must be a boolean");
+    }
+    if (
+      "minConfidence" in l &&
+      (typeof l.minConfidence !== "number" ||
+        l.minConfidence < 0 ||
+        l.minConfidence > 1)
+    ) {
+      throw new Error("routing.laya.minConfidence must be between 0 and 1");
+    }
+    if (
+      "timeoutMs" in l &&
+      (typeof l.timeoutMs !== "number" || l.timeoutMs < 100)
+    ) {
+      throw new Error("routing.laya.timeoutMs must be at least 100ms");
+    }
+  }
+
+  if (body.routing?.layaVerify !== undefined) {
+    const v = body.routing.layaVerify as Record<string, unknown>;
+    if ("enabled" in v && typeof v.enabled !== "boolean") {
+      throw new Error("routing.layaVerify.enabled must be a boolean");
+    }
+    if (
+      "disagreeThreshold" in v &&
+      (typeof v.disagreeThreshold !== "number" ||
+        v.disagreeThreshold < 0 ||
+        v.disagreeThreshold > 1)
+    ) {
+      throw new Error(
+        "routing.layaVerify.disagreeThreshold must be between 0 and 1",
+      );
+    }
+  }
+
+  if (body.routing?.classifier !== undefined) {
+    const c = body.routing.classifier as Record<string, unknown>;
+    if ("backend" in c && typeof c.backend !== "string") {
+      throw new Error("routing.classifier.backend must be a string");
+    }
+    if (
+      "backend" in c &&
+      !["laya", "gliner-decide", "off"].includes(c.backend as string)
+    ) {
+      throw new Error(
+        "routing.classifier.backend must be 'laya', 'gliner-decide', or 'off'",
+      );
+    }
+    if (
+      "minConfidence" in c &&
+      (typeof c.minConfidence !== "number" ||
+        c.minConfidence < 0 ||
+        c.minConfidence > 1)
+    ) {
+      throw new Error("routing.classifier.minConfidence must be between 0 and 1");
+    }
+    if (
+      "timeoutMs" in c &&
+      (typeof c.timeoutMs !== "number" || c.timeoutMs < 100)
+    ) {
+      throw new Error("routing.classifier.timeoutMs must be at least 100ms");
+    }
+    if ("model" in c && typeof c.model !== "string") {
+      throw new Error("routing.classifier.model must be a string");
+    }
+  }
+
   if (body.permission?.destructiveActions) {
     if (!Array.isArray(body.permission.destructiveActions)) {
       throw new Error("permission.destructiveActions must be an array");
@@ -196,6 +266,21 @@ function validatePartialConfig(body: any): void {
       (typeof l.timeoutMs !== "number" || l.timeoutMs < 1000)
     ) {
       throw new Error("loop.timeoutMs must be at least 1000ms");
+    }
+    // 0 is meaningful here too: it turns the silence watchdog off and
+    // leaves a stuck CLI to the full run budget.
+    if (
+      "idleTimeoutMs" in l &&
+      (typeof l.idleTimeoutMs !== "number" ||
+        l.idleTimeoutMs < 0 ||
+        !Number.isFinite(l.idleTimeoutMs))
+    ) {
+      throw new Error(
+        "loop.idleTimeoutMs must be 0 (off) or a positive number",
+      );
+    }
+    if ("harnessFallback" in l && typeof l.harnessFallback !== "boolean") {
+      throw new Error("loop.harnessFallback must be a boolean");
     }
     if ("pipeline" in l && l.pipeline !== undefined) {
       const pl = l.pipeline as Record<string, unknown>;

@@ -1,16 +1,18 @@
+import { BudgetManager } from "./budget";
 import { LoopEngine, LoopCallback } from "./loopEngine";
 import { Router, type RoutingResult } from "./router";
 import { PermissionManager } from "./permissions";
 import { ResourceManager } from "./resourceManager";
 import { RuntimeGuard } from "./runtimeGuard";
 import { SharedMemory } from "./sharedMemory";
-import { Config } from "./config";
+import { Config, harnessEnabled } from "./config";
 import { Harness, HarnessEvent } from "@hive/shared/harness";
 import type { HarnessAttachment } from "@hive/shared/harness";
 import { describeImagesFor } from "./visionBridge";
 import { execFileSync } from "child_process";
 import * as fs from "fs";
 import { getDb } from "./db/database";
+import { setHarnessSession } from "./chatSessions";
 import { createKanbanCard, finishKanbanCard } from "./kanban";
 import { broadcast } from "./routes/events";
 import { endSpan, log, recordSpan, startSpan } from "./telemetry";
@@ -77,6 +79,13 @@ export interface AgentTask {
   events: HarnessEvent[];
   /** Previous messages in this conversation for context. */
   conversationHistory?: Array<{ role: string; content: string }>;
+  /**
+   * Resume candidate from the chat's previous turn: the native session it
+   * last used, with the harness it ran on. Only honoured when the run
+   * actually lands on that harness (LoopEngine checks per iteration), so
+   * a harness switch or re-route silently runs fresh instead.
+   */
+  resume?: { harness: string; sessionId: string } | null;
   /** Files the person attached to the message that started this run. */
   attachments?: HarnessAttachment[];
   /** Iterations the loop actually used, mirrored from LoopEngine state. */
@@ -254,6 +263,7 @@ export class Orchestrator {
   private brains: Map<string, SecondBrain>;
   /** Caps how many harness runs execute at once. See ConcurrencyGate. */
   private gate: ConcurrencyGate;
+  private budgetManager: BudgetManager;
   /** Isolated checkouts held by parallel tasks, keyed by task id. */
   private worktrees: Map<string, Worktree> = new Map();
 
@@ -262,6 +272,7 @@ export class Orchestrator {
     this.harnesses = harnesses;
     this.router = new Router(config, harnesses);
     this.permissionManager = new PermissionManager(config);
+    this.budgetManager = new BudgetManager(config);
     this.resourceManager = new ResourceManager(config);
     // Read through a function so a Settings change takes effect on the next
     // admission rather than needing a restart.
@@ -294,6 +305,7 @@ export class Orchestrator {
       agent?: string | null;
       conversationHistory?: Array<{ role: string; content: string }>;
       attachments?: HarnessAttachment[];
+      resume?: { harness: string; sessionId: string } | null;
     },
   ): Promise<AgentTask> {
     const taskId = this.generateId();
@@ -318,6 +330,7 @@ export class Orchestrator {
       events: [],
       conversationHistory: selection?.conversationHistory ?? [],
       attachments: selection?.attachments ?? [],
+      resume: selection?.resume ?? null,
     };
 
     this.tasks.set(taskId, task);
@@ -341,6 +354,28 @@ export class Orchestrator {
     // one. The parent never runs a harness itself, so it never needs a slot.
     const plan = await this.planFanoutFor(task);
     if (plan) return await this.runFanout(task, plan, onIteration);
+
+    // Budget admission: refuse to spend a concurrency slot on a run that
+    // would exceed the configured daily / per-project ceiling. Checked
+    // before ConcurrencyGate.acquire() so a budget-capped task never holds
+    // a slot while waiting. Budget is off by default (enabled: false).
+    // Passes (0, 0) because the cost of this run is unknown up front — the
+    // check answers "is there any headroom left?" Actual spend is recorded
+    // after the run finishes (see runTask).
+    if (this.config.budget?.enabled && task.projectId) {
+      const admit = this.budgetManager.canAdmit(task.projectId, 0, 0);
+      if (!admit.allowed) {
+        task.status = "failed";
+        task.error = `Budget exceeded for ${task.projectId} today: ${admit.reason}`;
+        task.output = task.error;
+        log("warn", "budget", task.error, {
+          taskId: task.id,
+          projectId: task.projectId,
+        });
+        this.setPhase(task, "break-room");
+        return task;
+      }
+    }
 
     // Wait for a slot before anything else happens. A task holding one is
     // "running"; until then it is queued in Intake, which is exactly what
@@ -396,7 +431,9 @@ export class Orchestrator {
     if (!explicit && task.prompt.trim().length < 80) return null;
 
     const harnessId =
-      task.requestedHarness && this.harnesses.has(task.requestedHarness)
+      task.requestedHarness &&
+      this.harnesses.has(task.requestedHarness) &&
+      harnessEnabled(this.config, task.requestedHarness)
         ? task.requestedHarness
         : task.harness;
     const harness = this.harnesses.get(harnessId);
@@ -406,7 +443,12 @@ export class Orchestrator {
     const plan = await planFanout(task.prompt, {
       harness,
       model: task.model ?? undefined,
-      available: Array.from(this.harnesses.keys()),
+      // Only harnesses the user has left on may be named for a piece:
+      // offering the planner a disabled CLI would either spawn it or force
+      // a mid-plan correction.
+      available: Array.from(this.harnesses.keys()).filter((name) =>
+        harnessEnabled(this.config, name),
+      ),
       conversationHistory: task.conversationHistory,
       maxSubtasks: settings.maxSubtasks,
       timeoutMs: settings.plannerTimeoutMs,
@@ -460,7 +502,16 @@ export class Orchestrator {
         // separate checkouts and would otherwise duplicate shared work and
         // conflict on every file of it.
         prompt: briefSubAgent(subtask, plan.subtasks, parent.prompt),
-        harness: subtask.harness ?? parent.requestedHarness ?? undefined,
+        // The planner only knows enabled harnesses (see planFanoutFor), but
+        // the inherited parent pin takes the same route a direct pin does:
+        // a disabled harness is dropped, not spawned.
+        harness:
+          subtask.harness ??
+          (parent.requestedHarness &&
+          this.harnesses.has(parent.requestedHarness) &&
+          harnessEnabled(this.config, parent.requestedHarness)
+            ? parent.requestedHarness
+            : undefined),
         // The model the user picked applies to the whole request, sub-agents
         // included — picking opencode/ornith in the composer and getting a
         // different model on the actual work would be a surprise.
@@ -747,6 +798,26 @@ export class Orchestrator {
     // harness actually finishes this category of work; see Router.applyHints
     // for why that is advice rather than an instruction.
     const routeStart = Date.now();
+    // A pin must not resurrect a harness the user has switched off:
+    // `this.harnesses.has()` only proves the CLI is installed. Fail loudly
+    // rather than silently re-routing — the caller named this harness on
+    // purpose, and a disabled harness must never be spawned.
+    if (
+      task.requestedHarness &&
+      this.harnesses.has(task.requestedHarness) &&
+      !harnessEnabled(this.config, task.requestedHarness)
+    ) {
+      task.status = "failed";
+      task.error = `Harness '${task.requestedHarness}' is disabled in Settings — enable it there or pick another harness`;
+      task.output = task.error;
+      log("warn", "router", task.error, {
+        taskId: task.id,
+        projectId: task.projectId,
+      });
+      endSpan(rootSpan, "failed", { reason: "harness disabled" });
+      this.setPhase(task, "break-room");
+      return task;
+    }
     const pinned =
       task.requestedHarness && this.harnesses.has(task.requestedHarness)
         ? task.requestedHarness
@@ -958,6 +1029,7 @@ ${briefing.text}`
       soul: brain.getRoutingGuidance(),
       conversationHistory: task.conversationHistory,
       attachments,
+      resume: task.resume ?? null,
     };
 
     let result!: Awaited<ReturnType<typeof loopEngine.run>>;
@@ -1072,6 +1144,32 @@ ${briefing.text}`
     task.completedAt = Date.now();
     task.iteration = result.iteration;
     task.error = result.error;
+
+    // Record spend against the budget ceiling (best-effort; never fails a
+    // completed task). Usage may be undefined for plain-text harnesses.
+    if (this.config.budget?.enabled && task.projectId && result.usage) {
+      this.budgetManager.recordSpend(
+        task.projectId,
+        result.usage.totalTokens ?? 0,
+        result.usage.costUsd ?? 0,
+      );
+    }
+
+    // The chat's next turn resumes this native session when it stays on
+    // the same harness. Written for failed runs too — a session that died
+    // mid-task still holds the context the follow-up needs. Bookkeeping
+    // must never fail a task that already finished.
+    if (result.sessionId && result.sessionHarness) {
+      try {
+        setHarnessSession(
+          task.sessionId,
+          result.sessionHarness,
+          result.sessionId,
+        );
+      } catch {
+        // Already logged inside the store; nothing here depends on it.
+      }
+    }
 
     log(
       result.success ? "info" : "error",
@@ -1249,6 +1347,7 @@ ${briefing.text}`
           hints: brain.getRoutingHints(task.prompt),
           soul: brain.getRoutingGuidance(),
           conversationHistory: task.conversationHistory,
+          resume: task.resume ?? null,
           onEvent: (harnessEvent) => {
             task.events.push(harnessEvent);
             if (task.events.length > MAX_TASK_EVENTS) {
@@ -1265,7 +1364,30 @@ ${briefing.text}`
         },
       );
 
+      // Record spend against the budget ceiling (best-effort). Usage may be
+      // undefined for plain-text harnesses.
+      if (this.config.budget?.enabled && task.projectId && state.usage) {
+        this.budgetManager.recordSpend(
+          task.projectId,
+          state.usage.totalTokens ?? 0,
+          state.usage.costUsd ?? 0,
+        );
+      }
+
       endSpan(stageSpan, state.success ? "ok" : "failed");
+      // Same write-back as the direct path: the chat's live session is
+      // whatever the last stage ran in.
+      if (state.sessionId && state.sessionHarness) {
+        try {
+          setHarnessSession(
+            task.sessionId,
+            state.sessionHarness,
+            state.sessionId,
+          );
+        } catch {
+          // Bookkeeping must never fail a task that already finished.
+        }
+      }
       return {
         success: state.success,
         output: lastOutput,
@@ -1704,6 +1826,11 @@ ${briefing.text}`
       // No database yet (or the row is gone) — fall back to the default.
     }
     return undefined;
+  }
+
+  /** Project working dir for out-of-band callers (workflow executor). */
+  public resolveProjectDir(projectId: string | null): string {
+    return this.workingTreeFor(projectId) ?? process.cwd();
   }
 
   private generateId(): string {

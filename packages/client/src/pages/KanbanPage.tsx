@@ -89,21 +89,20 @@ export function KanbanPage() {
       return;
     }
     try {
-      // The endpoint pages (server caps `limit` at 100), and the board draws
-      // every card, so walk the pages until we have `total` of them rather
-      // than silently dropping everything past the first page.
-      const project = encodeURIComponent(activeProjectId);
+      // The API caps a single page at 100 and defaults to 50 when `limit`
+      // is omitted — fetch every page rather than silently showing the
+      // newest 50 cards and dropping the rest of the board.
       const pageSize = 100;
-      const all: KanbanTask[] = [];
-      let total = 0;
-      do {
+      let offset = 0;
+      let all: KanbanTask[] = [];
+      for (;;) {
         const data = await API.get<{ tasks: KanbanTask[]; total: number }>(
-          `/api/tasks?projectId=${project}&limit=${pageSize}&offset=${all.length}`,
+          `/api/tasks?projectId=${encodeURIComponent(activeProjectId)}&limit=${pageSize}&offset=${offset}`,
         );
-        total = data.total;
-        if (data.tasks.length === 0) break;
-        all.push(...data.tasks);
-      } while (all.length < total);
+        all = all.concat(data.tasks);
+        offset += data.tasks.length;
+        if (data.tasks.length < pageSize || offset >= data.total) break;
+      }
       setTasks(all);
     } catch {
       setTasks([]);
@@ -327,7 +326,7 @@ export function KanbanPage() {
         <Select
           value={harnessFilter}
           onChange={(e) => setHarnessFilter(e.target.value)}
-          className="w-40"
+          className="w-full max-w-40 flex-none"
           aria-label="Filter by harness"
         >
           <option value="">All harnesses</option>
@@ -359,7 +358,7 @@ export function KanbanPage() {
           Finished
         </span>
 
-        <span className="ml-auto font-mono text-[11px] text-faint" data-numeric>
+        <span className="ml-auto font-mono text-[11px] text-muted" data-numeric>
           {visible.length}
           {filtering ? ` of ${tasks.length}` : ""} task
           {visible.length === 1 ? "" : "s"}
@@ -368,8 +367,8 @@ export function KanbanPage() {
 
       <p ref={liveRef} className="sr-only" aria-live="polite" />
 
-      <div className="flex-1 min-h-0 border-t border-line overflow-x-auto">
-        <div className="h-full flex gap-3 p-4 min-w-max">
+      <div className="flex-1 min-h-0 border-t border-line overflow-x-auto scroll-px-6">
+        <div className="h-full flex gap-4 min-w-max px-6 pt-4 pb-6">
           {columns.map((col) => {
             const items = byStatus.get(col.id) ?? [];
             const isCollapsed = collapsed.includes(col.id);
@@ -416,23 +415,23 @@ export function KanbanPage() {
                   setDragOver(null);
                 }}
                 className={cn(
-                  "shrink-0 flex flex-col rounded-lg border bg-surface transition-colors",
+                  "shrink-0 flex flex-col rounded-lg border transition-colors",
                   COLUMN_WIDTH[density],
                   dragOver === col.id
                     ? "border-accent bg-accent-soft"
-                    : "border-line",
+                    : "border-transparent",
                 )}
               >
-                <header className="px-3 pt-2.5 pb-2 border-b border-line">
+                <header className="px-1 pt-1 pb-2">
                   <div className="flex items-center gap-2">
                     <StatusDot tone={STATUS_TONE[col.id]} />
-                    <h2 className="text-[13px] font-medium text-ink truncate">
+                    <h2 className="text-[13px] font-semibold text-ink truncate">
                       {col.title}
                     </h2>
                     <span
                       className={cn(
                         "font-mono text-[11px] ml-auto shrink-0",
-                        over ? "text-warn" : "text-faint",
+                        over ? "text-warn" : "text-muted",
                       )}
                       data-numeric
                       title={
@@ -464,7 +463,7 @@ export function KanbanPage() {
                     </IconButton>
                   </div>
                   {density === "comfortable" ? (
-                    <p className="text-[11px] text-faint mt-0.5 truncate">
+                    <p className="text-[11px] text-muted mt-0.5 truncate">
                       {col.blurb}
                     </p>
                   ) : null}
@@ -478,10 +477,10 @@ export function KanbanPage() {
                        dropped onto rather than looking inert. */
                     <p
                       className={cn(
-                        "rounded-md border border-dashed px-2 py-6 text-center text-[12px] transition-colors",
+                        "rounded-lg border border-dashed px-2 py-6 text-center text-[12px] transition-colors",
                         dragOver === col.id
                           ? "border-accent text-accent"
-                          : "border-line text-faint",
+                          : "border-line text-muted",
                       )}
                     >
                       {dragOver === col.id
@@ -520,6 +519,7 @@ export function KanbanPage() {
         onClose={() => setSelected(null)}
         onMove={(s) => selected && void move(selected, s)}
         onDelete={() => selected && void remove(selected)}
+        onRevert={() => void load()}
       />
 
       <CreateTaskModal
@@ -565,12 +565,14 @@ function CollapsedColumn({
       onDragLeave={onDragLeave}
       onDrop={onDrop}
       className={cn(
-        "w-11 shrink-0 flex flex-col items-center gap-2 rounded-lg border bg-surface py-2.5 transition-colors",
-        highlight ? "border-accent bg-accent-soft" : "border-line",
+        "w-11 shrink-0 flex flex-col items-center gap-2 rounded-lg border py-2.5 transition-colors",
+        highlight
+          ? "border-accent bg-accent-soft"
+          : "border-transparent bg-surface-2",
       )}
     >
       <StatusDot tone={tone} />
-      <span className="font-mono text-[11px] text-faint" data-numeric>
+      <span className="font-mono text-[11px] text-muted" data-numeric>
         {count}
       </span>
       <button
@@ -632,7 +634,7 @@ function TaskCard({
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
       className={cn(
-        "group relative rounded-md border bg-surface-2 transition-colors",
+        "group relative rounded-lg border bg-surface shadow-card transition-colors",
         density === "compact" ? "p-2" : "p-2.5",
         dragging
           ? "opacity-40 border-accent"
@@ -646,7 +648,7 @@ function TaskCard({
     >
       {parent ? (
         <p
-          className="mb-1 truncate font-mono text-[10px] text-faint"
+          className="mb-1 truncate font-mono text-[11px] text-muted"
           title={`Split from: ${parent.title?.trim() || parent.prompt}`}
         >
           ↳ {parent.title?.trim() || parent.prompt}
@@ -696,7 +698,7 @@ function TaskCard({
           </span>
         ) : null}
         <span
-          className="inline-flex items-center gap-1 font-mono text-[10px] text-muted"
+          className="inline-flex items-center gap-1 font-mono text-[11px] text-muted"
           title={harnessLabel(task.harness)}
         >
           <span
@@ -706,17 +708,17 @@ function TaskCard({
           {harnessLabel(task.harness)}
         </span>
         {task.iterations > 0 ? (
-          <span className="font-mono text-[10px] text-faint" data-numeric>
+          <span className="font-mono text-[11px] text-muted" data-numeric>
             {task.iterations}× iter
           </span>
         ) : null}
         {task.files_changed > 0 ? (
-          <span className="font-mono text-[10px] text-faint" data-numeric>
+          <span className="font-mono text-[11px] text-muted" data-numeric>
             {task.files_changed} files
           </span>
         ) : null}
         {duration ? (
-          <span className="font-mono text-[10px] text-faint" data-numeric>
+          <span className="font-mono text-[11px] text-muted" data-numeric>
             {duration}
           </span>
         ) : null}
@@ -729,7 +731,7 @@ function TaskCard({
         onChange={(e) => onMove(e.target.value as TaskStatus)}
         onClick={(e) => e.stopPropagation()}
         aria-label="Move task to another column"
-        className="h-6 mt-1.5 w-full text-[11px] border-transparent bg-transparent text-faint hover:border-line hover:text-muted"
+        className="h-7 mt-1.5 w-full text-[12px] border-transparent bg-transparent text-muted hover:border-line hover:text-ink"
       >
         {COLUMNS.map((c) => (
           <option key={c.id} value={c.id}>
@@ -754,6 +756,12 @@ function CreateTaskModal({
     prompt: string;
     harness: string;
     status: TaskStatus;
+    description?: string;
+    priority?: string;
+    labels?: string;
+    assigneeHarness?: string;
+    assigneeModel?: string;
+    autoRun?: boolean;
   }) => Promise<void>;
 }) {
   const [prompt, setPrompt] = useState("");
@@ -876,17 +884,21 @@ function TaskDetail({
   onClose,
   onMove,
   onDelete,
+  onRevert,
 }: {
   task: KanbanTask | null;
   onClose: () => void;
   onMove: (status: TaskStatus) => void;
   onDelete: () => void;
+  onRevert?: () => void;
 }) {
   const [tab, setTab] = useState<"overview" | "files" | "activity" | "output">(
     "overview",
   );
   const [detail, setDetail] = useState<TaskDetailPayload | null>(null);
   const [detailError, setDetailError] = useState<string | null>(null);
+  const [reverting, setReverting] = useState(false);
+  const [revertMessage, setRevertMessage] = useState<string | null>(null);
   const taskId = task?.id ?? null;
 
   useEffect(() => {
@@ -909,6 +921,32 @@ function TaskDetail({
       cancelled = true;
     };
   }, [taskId]);
+
+  const revert = useCallback(async () => {
+    if (!taskId) return;
+    setReverting(true);
+    setRevertMessage(null);
+    try {
+      await API.post<{ reverted: boolean; files: string[] }>(
+        `/api/tasks/${taskId}/revert`,
+        {},
+      );
+      setRevertMessage("Changes reverted — the working tree is restored.");
+      onRevert?.();
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error ? err.message : "Could not revert the changes";
+      if (msg.includes("403")) {
+        setRevertMessage(
+          "Revert not approved — the permission gate blocked it (or nobody answered in time).",
+        );
+      } else {
+        setRevertMessage(msg);
+      }
+    } finally {
+      setReverting(false);
+    }
+  }, [taskId, onRevert]);
 
   if (!task) return null;
 
@@ -942,11 +980,36 @@ function TaskDetail({
               </option>
             ))}
           </Select>
+          {task.files_changed > 0 && TERMINAL_STATUSES.includes(task.status) ? (
+            <Button
+              variant="default"
+              onClick={revert}
+              disabled={reverting}
+              aria-label="Revert this task&rsquo;s changes"
+              title="Revert this task&rsquo;s changes"
+            >
+              {reverting ? "Reverting…" : <span>Revert changes</span>}
+            </Button>
+          ) : null}
           <Button onClick={onClose}>Close</Button>
         </>
       }
     >
       <div className="flex flex-col gap-4">
+        {revertMessage ? (
+          <p
+            className={cn(
+              "text-[12px]",
+              revertMessage.startsWith("Revert not approved")
+                ? "text-warn"
+                : revertMessage.startsWith("Changes reverted")
+                  ? "text-ok"
+                  : "text-danger",
+            )}
+          >
+            {revertMessage}
+          </p>
+        ) : null}
         <div className="flex items-center gap-2 flex-wrap">
           <Badge tone={STATUS_TONE[task.status]}>
             {COLUMNS_BY_ID[task.status]?.title ?? task.status}

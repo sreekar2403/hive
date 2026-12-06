@@ -56,6 +56,9 @@ pnpm-debug.log*
 # Temporary
 .tmp/
 tmp/
+.worktrees/
+brag-output/
+brag-output-*/
 
 # Agent/skill related directories and files - keep docs/ tracked for OSS, ignore only ephemeral agent state
 .hive/
@@ -72,6 +75,8 @@ CLAUDE.md
 
 # Superpowers specs/plans (entire directory) — keep top-level docs/ tracked
 docs/superpowers/
+docs/laya-router/
+
 
 # Agent skills and prompts directories
 .agent/
@@ -84,7 +89,8 @@ docs/superpowers/
 .env.agent
 .playwright-mcp/
 # tsc output from a stray root build — the root tsconfig has no rootDir, so
-# `tsc` here drops .js/.d.ts/.map next to the sources it compiled.
+# `tsc` here drops the compiled .js/.mjs/.d.ts/.d.mts/.map next to the
+# sources it compiled (vitest.config.mts, or a stray root vitest.config.js).
 /vitest.config.js
 /vitest.config.mjs
 /vitest.config.d.ts
@@ -96,3 +102,8 @@ docs/superpowers/
 mem/
 docs/ToDo.md
 hive.config.json
+.impeccable/
+graphify-out/
+
+# Chief-of-staff agent memory (wiki) — tribal knowledge, not product source.
+wiki/

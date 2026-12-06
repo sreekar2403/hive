@@ -1,7 +1,7 @@
 import { LoopState } from "@hive/shared";
 import { Harness, HarnessEvent } from "@hive/shared/harness";
 import type { HarnessAttachment } from "@hive/shared/harness";
-import { Config } from "./config";
+import { Config, harnessEnabled } from "./config";
 import { Router, type RoutingResult } from "./router";
 import type { SoulRoutingGuidance } from "./secondBrain/starterSoul";
 import type { RoutingHint } from "./secondBrain/types";
@@ -50,6 +50,23 @@ export class LoopEngine {
   private soul: SoulRoutingGuidance | undefined;
   /** Conversation history for context, prepended to the initial prompt. */
   private conversationHistory: Array<{ role: string; content: string }> = [];
+  /**
+   * Resume candidate for this run: the native session the same chat last
+   * used, with the harness it ran on. Only honoured when the iteration
+   * actually runs on that harness *and* the adapter supports resuming —
+   * see resumeSessionIdFor. A harness switch (or an adapter without a
+   * resume mechanism) silently runs fresh instead.
+   */
+  private pendingResume: { harness: string; sessionId: string } | null = null;
+  /**
+   * Harnesses that answered this run with silence, and are therefore out of
+   * the running for the rest of it.
+   *
+   * Per-run, not global: a CLI that is stuck now because a local model never
+   * loaded is fine again once it has, and a permanent blacklist would slowly
+   * starve the router of choices over a long-lived server.
+   */
+  private silentHarnesses = new Set<string>();
 
   constructor(
     config: Config,
@@ -66,6 +83,8 @@ export class LoopEngine {
       previousOutput: null,
       success: false,
       error: null,
+      sessionId: null,
+      sessionHarness: null,
     };
   }
 
@@ -74,6 +93,7 @@ export class LoopEngine {
     conversationHistory?: Array<{ role: string; content: string }>,
   ): LoopState {
     this.conversationHistory = conversationHistory ?? [];
+    this.silentHarnesses.clear();
     this.state = {
       ...this.state,
       currentPrompt: initialPrompt,
@@ -81,6 +101,8 @@ export class LoopEngine {
       success: false,
       error: null,
       previousOutput: null,
+      sessionId: null,
+      sessionHarness: null,
     };
     return this.state;
   }
@@ -120,6 +142,13 @@ export class LoopEngine {
       soul?: SoulRoutingGuidance;
       /** Conversation history for context. */
       conversationHistory?: Array<{ role: string; content: string }>;
+      /**
+       * Resume candidate: the native session this chat last used, with the
+       * harness it ran on. Honoured per iteration by resumeSessionIdFor —
+       * a re-route to another harness (e.g. the silence fallback) drops
+       * it automatically, since it names the harness it belongs to.
+       */
+      resume?: { harness: string; sessionId: string } | null;
       /** Files the person attached, forwarded to the CLI as it prefers. */
       attachments?: HarnessAttachment[];
       /**
@@ -135,19 +164,34 @@ export class LoopEngine {
     this.preamble = options?.preamble ?? "";
     this.hints = options?.hints ?? [];
     this.soul = options?.soul;
+    this.pendingResume = options?.resume ?? null;
 
     this.start(this.state.currentPrompt, options?.conversationHistory);
+
+    // A pin is a contract, not a preference. The caller named this harness
+    // on purpose (the Chat composer's picker, or a fan-out child's assigned
+    // piece), so the silence branch below fails the task rather than handing
+    // the work to another provider behind their back. It used to drop the
+    // pin and re-route, which replaced a silent local run with
+    // claude-sonnet-4 and someone else's expired OAuth.
+    let pinnedHarness = options?.harness;
+    let pinnedModel = options?.model;
 
     while (this.state.iteration < this.state.maxIterations) {
       if (options?.signal?.aborted) break;
       this.state.iteration++;
 
-      // Build prompt with context
-      const prompt = this.buildPrompt();
-
-      // Route to harness
-      const decision = await this.route(options?.harness);
+      // Route before building: whether the history block is needed
+      // depends on which harness this iteration lands on — a resumed
+      // native session already holds the conversation, a fresh run does
+      // not. (Routing has no prompt dependency, so the order is free.)
+      const decision = await this.route(pinnedHarness);
       const harness = this.harnesses.get(decision.harness);
+
+      // Build prompt with context
+      const prompt = this.buildPrompt(
+        this.resumeSessionIdFor(decision.harness) !== undefined,
+      );
 
       const iterationSpan =
         traced && taskId
@@ -177,17 +221,40 @@ export class LoopEngine {
       // to run it — every task would fall back to the harness default.
       const result = await harness.execute(prompt, {
         cwd: options?.cwd ?? process.cwd(),
-        model: options?.model || decision.model,
+        model: pinnedModel || decision.model,
         agent: options?.agent || decision.agent,
         onEvent: options?.onEvent,
         signal: options?.signal,
         attachments: options?.attachments,
+        resumeSessionId: this.resumeSessionIdFor(decision.harness),
         // `loop.timeoutMs` was config nobody passed on, so a CLI that
         // stopped making progress ran until a person noticed. Per
         // iteration, not per task: each attempt gets the full budget,
         // which is what "how long may one harness run take" means.
         timeout: this.config.loop.timeoutMs,
+        // How long this CLI may say nothing before we stop waiting on it
+        // and take the work elsewhere. See the silence branch below.
+        idleTimeout: this.config.loop.idleTimeoutMs,
       });
+      // Remember where this run lived so the chat's next turn can resume
+      // it. Only a run that named its session counts — a later iteration
+      // that reports nothing must not clobber an earlier capture with a
+      // blank, nor attribute it to a harness that never produced it.
+      if (result.sessionId) {
+        this.state.sessionId = result.sessionId;
+        this.state.sessionHarness = decision.harness;
+      }
+      // Aggregate usage across iterations for budget tracking.
+      if (result.usage) {
+        const u = this.state.usage ?? { totalTokens: 0, costUsd: 0 };
+        u.totalTokens = (u.totalTokens ?? 0) + (result.usage.totalTokens ?? 0);
+        u.costUsd = (u.costUsd ?? 0) + (result.usage.costUsd ?? 0);
+        if (result.usage.inputTokens)
+          u.inputTokens = (u.inputTokens ?? 0) + result.usage.inputTokens;
+        if (result.usage.outputTokens)
+          u.outputTokens = (u.outputTokens ?? 0) + result.usage.outputTokens;
+        this.state.usage = u;
+      }
       if (traced && taskId) {
         recordSpan(
           taskId,
@@ -249,6 +316,101 @@ export class LoopEngine {
         result.filesChanged,
       );
 
+      // ---- Silence: try a different provider ---------------------------
+      //
+      // The harness ran and told us nothing — no event, no text, no error.
+      // That is not a failed attempt at the task, it is a CLI that never
+      // attempted it, so none of the machinery below applies: there is no
+      // error to feed into a retry prompt, and re-running the same binary
+      // with a better-worded request cannot help. What can help is the
+      // other three CLIs sitting installed and idle.
+      //
+      // The prompt is deliberately left exactly as it was. The next harness
+      // gets the original request, not a request with a note about somebody
+      // else's failure attached to it.
+      //
+      // A successful run is never rerouted, however quiet it was. `silent`
+      // is a diagnosis of a failure, not a verdict on one that worked.
+      if (
+        result.silent &&
+        !result.success &&
+        !result.aborted &&
+        this.config.loop.harnessFallback !== false
+      ) {
+        this.silentHarnesses.add(decision.harness);
+        const alternatives = this.routableHarnesses();
+        // A caller pin stops the fallback outright: switching providers
+        // behind an explicit choice is worse than failing the task. The
+        // message names the harness that went quiet so the next step is
+        // obvious (restart its CLI, pick its model, or unpin).
+        const pinned = Boolean(options?.harness);
+
+        if (iterationSpan) {
+          endSpan(iterationSpan, "failed", {
+            silent: true,
+            pinned,
+            switched: !pinned && alternatives.length > 0,
+          });
+        }
+
+        if (pinned) {
+          this.state.error =
+            result.stderr ||
+            `${decision.harness} produced no output — this task was pinned to ${decision.harness}, so it was not handed to another harness`;
+          if (taskId) {
+            log(
+              "error",
+              "loop",
+              `Pinned to ${decision.harness} and it went silent — not switching harnesses`,
+              {
+                taskId,
+                projectId,
+                context: { model: pinnedModel || decision.model },
+              },
+            );
+          }
+          break;
+        }
+
+        if (alternatives.length > 0) {
+          if (taskId) {
+            log(
+              "warn",
+              "loop",
+              `${decision.harness} produced no output — handing the task to ${alternatives.join(" or ")}`,
+              {
+                taskId,
+                projectId,
+                context: { model: pinnedModel || decision.model },
+              },
+            );
+          }
+          // Both pins go: see where they are declared.
+          pinnedHarness = undefined;
+          pinnedModel = undefined;
+          // Not previousOutput — there was no output. Recording the silence
+          // as a previous attempt would paste "" into the next prompt.
+          this.state.error =
+            result.stderr || `${decision.harness} never responded`;
+          if (this.state.iteration >= this.state.maxIterations) break;
+          continue;
+        }
+
+        // Nothing left to fall back to. Stop and say so plainly, rather
+        // than spending the remaining iterations on harnesses already
+        // known to be silent.
+        this.state.error =
+          result.stderr ||
+          "Every available harness stopped responding without producing output";
+        if (taskId) {
+          log("error", "loop", "No harness left to fall back to", {
+            taskId,
+            projectId,
+          });
+        }
+        break;
+      }
+
       // A run that ran out of time is a failure, and a retryable one: the
       // next attempt may be the one that finishes. It must not fall into
       // the cancellation branch below, which stops the loop outright.
@@ -303,15 +465,21 @@ export class LoopEngine {
     return this.state;
   }
 
-  private buildPrompt(): string {
+  private buildPrompt(resuming = false): string {
     const parts: string[] = [];
     if (this.preamble) parts.push(this.preamble);
 
-    // Include conversation history for context (only on first iteration).
+    // Include conversation history for context (only on first iteration,
+    // and never when natively resuming — the resumed session already
+    // holds the conversation, so the block would be pure token spend).
     // Fences use "===": with no preamble this block leads the prompt, and
     // the prompt is a positional CLI argument — a leading "---" would be
     // parsed as an unknown option, killing the run before it starts.
-    if (this.state.iteration === 1 && this.conversationHistory.length > 0) {
+    if (
+      !resuming &&
+      this.state.iteration === 1 &&
+      this.conversationHistory.length > 0
+    ) {
       parts.push("=== Conversation history ===");
       for (const msg of this.conversationHistory.slice(-8)) {
         parts.push(`${msg.role}: ${msg.content}`);
@@ -335,17 +503,62 @@ export class LoopEngine {
     return parts.join("\n");
   }
 
+  /**
+   * Harnesses still worth routing to: registered, enabled, and not already
+   * known to be silent this run.
+   */
+  private routableHarnesses(): string[] {
+    return this.router
+      .availableHarnesses()
+      .filter((name) => !this.silentHarnesses.has(name));
+  }
+
+  /**
+   * The native session id to hand this iteration's harness, if resuming.
+   *
+   * Three conditions, all required: there is a candidate from the chat's
+   * previous turn, this iteration is actually running on the harness that
+   * candidate belongs to, and that harness declares a verified resume
+   * mechanism. Anything else — a harness switch, a re-route after a
+   * silent harness, an adapter without one — runs fresh and returns
+   * undefined, which adapters treat as "no resume requested".
+   */
+  private resumeSessionIdFor(harnessName: string): string | undefined {
+    const resume = this.pendingResume;
+    if (!resume || resume.harness !== harnessName) return undefined;
+    if (!this.harnesses.get(harnessName)?.supportsResume?.()) return undefined;
+    return resume.sessionId;
+  }
+
   private async route(pinned?: string): Promise<RoutingResult> {
-    if (pinned && this.harnesses.has(pinned)) {
+    if (
+      pinned &&
+      this.harnesses.has(pinned) &&
+      // Defence in depth: a pin must not resurrect a harness the user
+      // turned off in Settings. The orchestrator refuses disabled pins
+      // before we get here; this keeps the guarantee even if another
+      // caller (headless `hive run`, a future entry point) does not.
+      harnessEnabled(this.config, pinned) &&
+      !this.silentHarnesses.has(pinned)
+    ) {
       return {
         harness: pinned,
         model: "",
         reasoning: "Harness pinned for this run",
       };
     }
+
+    // The router is asked over the surviving set rather than over all of
+    // them, because it picks by fit and a silent harness can still be the
+    // best fit on paper. Given the full list it would hand back the one we
+    // just took the work away from, every iteration.
+    const routable = this.routableHarnesses();
     return this.router.route(this.state.currentPrompt, {
       hints: this.hints,
       soul: this.soul,
+      ...(this.silentHarnesses.size > 0
+        ? { availableHarnesses: routable }
+        : {}),
     });
   }
 

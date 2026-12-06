@@ -92,9 +92,13 @@ ${bold("hive")} — start the Hive desktop app
   ${bold("hive")}                 API server + UI + desktop window
   ${bold("hive web")}             API server + UI only; open ${dim("http://localhost:3000")} yourself
   ${bold("hive server")}          API server only
+  ${bold("hive run")} "<prompt>"  run one task headlessly, no server or window ${dim("(see `hive run --help`)")}
+  ${bold("hive mcp")}             speak MCP over stdio ${dim("(for Claude Desktop, Claude Code, ...)")}
   ${bold("hive stop")}            stop whatever is already listening on Hive's ports
   ${bold("hive doctor")}          check this machine can run all of the above
   ${bold("hive doctor --deep")}   also run one real prompt per CLI ${dim("(costs tokens)")}
+  ${bold("hive permissions ...")}   manage permission requests
+  ${bold("hive schedules ...")}     manage schedules
 
 Options
   -p, --port <n>       API server port          ${dim(`(default ${DEFAULT_API_PORT})`)}
@@ -103,10 +107,31 @@ Options
       --no-window      same as ${bold("hive web")}
       --deep           doctor: verify each CLI's event stream still parses
       --json           doctor: machine-readable report on stdout
+  -t, --token <string>  Authorization token ${dim(`(or HIVE_AUTH_TOKEN env)`)}
   -h, --help           this message
   -v, --version        print the version
 
 Ctrl+C stops everything. Closing the window does too.
+`;
+
+const RUN_HELP = `
+${bold("hive run")} "<prompt>" — run one task against this repo, print JSON, exit
+
+  ${bold('hive run "fix the failing test"')}
+  ${bold('hive run "add input validation" --harness claude-code')}
+  ${bold('hive run "..." --model claude-code/claude-opus-4-6 --yes')}
+
+Runs from wherever you invoke it — the task operates on your current git
+working tree, not the Hive checkout. Prints exactly one JSON object to
+stdout (nothing else); exit code is 0 on success, 1 otherwise. Meant for
+scripts, CI and evaluation — no server, no UI, no Electron window.
+
+Options
+      --harness <id>   pin the harness ${dim("(claude-code, opencode, codex, ...)")}
+      --model <ref>    pin the model, catalog id or CLI-native ${dim("(harness/provider/model)")}
+      --agent <name>   agent/persona, where the harness supports one
+  -y, --yes            skip the destructive-command approval gate ${dim("(no one to ask headlessly)")}
+  -h, --help           this message
 `;
 
 function parseArgs(argv) {
@@ -117,6 +142,7 @@ function parseArgs(argv) {
     devtools: false,
     deep: false,
     json: false,
+    token: process.env.HIVE_AUTH_TOKEN || null,
   };
 
   for (let i = 0; i < argv.length; i++) {
@@ -127,11 +153,17 @@ function parseArgs(argv) {
       case "server":
       case "stop":
       case "doctor":
+      case "permissions":
+      case "schedules":
         options.mode = arg;
         break;
       case "-p":
       case "--port":
         options.apiPort = Number(argv[++i]);
+        break;
+      case "-t":
+      case "--token":
+        options.token = argv[++i];
         break;
       case "--ui-port":
         options.uiPort = Number(argv[++i]);
@@ -161,10 +193,10 @@ function parseArgs(argv) {
         break;
       }
       default:
-        fail(
-          `Unknown argument: ${arg}`,
-          "Run `hive --help` to see what it takes.",
-        );
+        // Subcommands like `list`, `approve`, `deny`, `enable`, `disable`
+        // and their ids are captured as extraArgs.
+        if (!options.extraArgs) options.extraArgs = [];
+        options.extraArgs.push(arg);
     }
   }
 
@@ -186,6 +218,90 @@ function get(url, timeoutMs = 1500) {
     });
     req.setTimeout(timeoutMs, () => req.destroy());
     req.on("error", () => resolve(null));
+  });
+}
+
+/** GET with auth headers, returns { statusCode, body } or null on error. */
+function getJson(url, token, timeoutMs = 1500) {
+  return new Promise((resolve) => {
+    const req = http.get(
+      url,
+      {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      },
+      (res) => {
+        let data = "";
+        res.on("data", (chunk) => {
+          data += chunk;
+        });
+        res.on("end", () => {
+          resolve({
+            statusCode: res.statusCode ?? 0,
+            body: data,
+          });
+        });
+      },
+    );
+    req.setTimeout(timeoutMs, () => req.destroy());
+    req.on("error", () => resolve(null));
+  });
+}
+
+/** POST with JSON body, return status code. */
+function post(url, body, token, timeoutMs = 1500) {
+  return new Promise((resolve) => {
+    const payload = JSON.stringify(body);
+    const headers = {
+      "Content-Type": "application/json",
+      "Content-Length": Buffer.byteLength(payload),
+    };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const req = http.request(
+      {
+        hostname: new URL(url).hostname,
+        port: new URL(url).port || 80,
+        path: new URL(url).pathname + new URL(url).search,
+        method: "POST",
+        headers,
+      },
+      (res) => {
+        res.resume();
+        resolve(res.statusCode ?? 0);
+      },
+    );
+    req.setTimeout(timeoutMs, () => req.destroy());
+    req.on("error", () => resolve(null));
+    req.write(payload);
+    req.end();
+  });
+}
+
+/** PUT with JSON body, return status code. */
+function put(url, body, token, timeoutMs = 1500) {
+  return new Promise((resolve) => {
+    const payload = JSON.stringify(body);
+    const headers = {
+      "Content-Type": "application/json",
+      "Content-Length": Buffer.byteLength(payload),
+    };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const req = http.request(
+      {
+        hostname: new URL(url).hostname,
+        port: new URL(url).port || 80,
+        path: new URL(url).pathname,
+        method: "PUT",
+        headers,
+      },
+      (res) => {
+        res.resume();
+        resolve(res.statusCode ?? 0);
+      },
+    );
+    req.setTimeout(timeoutMs, () => req.destroy());
+    req.on("error", () => resolve(null));
+    req.write(payload);
+    req.end();
   });
 }
 
@@ -535,10 +651,10 @@ async function doctorCommand(options) {
   );
   const major = Number(process.versions.node.split(".")[0]);
   add(
-    major >= 20 ? "ok" : "miss",
+    major >= 22 ? "ok" : "miss",
     "node",
-    `${process.version} (need >= 20)`,
-    "Install Node 20 or newer: https://nodejs.org",
+    `${process.version} (need >= 22)`,
+    "Install Node 22 or newer: https://nodejs.org",
   );
   add(
     fs.existsSync(path.join(ROOT, "node_modules")) ? "ok" : "miss",
@@ -781,11 +897,253 @@ function runDeepProbe() {
   });
 }
 
+/**
+ * `hive run` takes a free-text prompt rather than flag-shaped argv, so it is
+ * parsed and dispatched before the generic switch in `parseArgs` ever sees
+ * it — `parseArgs` would reject the prompt text as an unknown argument.
+ */
+async function runCommand(argv) {
+  if (argv.includes("-h") || argv.includes("--help")) {
+    console.log(RUN_HELP);
+    return;
+  }
+
+  if (!fs.existsSync(path.join(ROOT, "node_modules"))) {
+    fail("Dependencies are not installed.", INSTALL_HINT);
+  }
+
+  const tsx = requireTool("tsx", INSTALL_HINT);
+  const script = path.join(
+    ROOT,
+    "packages",
+    "server",
+    "src",
+    "scripts",
+    "runHeadless.ts",
+  );
+
+  // Deliberately cwd: process.cwd(), not ROOT — the task runs against
+  // whatever repo the person invoked `hive run` from. runHeadless.ts finds
+  // hive.config.json via its own file location instead.
+  const child = spawn(process.execPath, [tsx, script, ...argv], {
+    cwd: process.cwd(),
+    stdio: "inherit",
+    windowsHide: true,
+  });
+
+  const code = await new Promise((resolve) => {
+    child.on("error", (err) => {
+      console.error(`${red("hive")} Could not start the task: ${err.message}`);
+      resolve(1);
+    });
+    child.on("close", (code) => resolve(code ?? 1));
+  });
+  process.exitCode = code;
+}
+
+/**
+ * `hive mcp` — a long-lived MCP server over stdio, so an MCP client (Claude
+ * Desktop, Claude Code, an IDE) can drive Hive without the chat UI. Every
+ * stdout byte from here on is JSON-RPC that belongs to the client, not to a
+ * human — this process never prints anything of its own.
+ */
+async function mcpCommand() {
+  if (!fs.existsSync(path.join(ROOT, "node_modules"))) {
+    fail("Dependencies are not installed.", INSTALL_HINT);
+  }
+
+  const tsx = requireTool("tsx", INSTALL_HINT);
+  const script = path.join(
+    ROOT,
+    "packages",
+    "server",
+    "src",
+    "scripts",
+    "mcpServer.ts",
+  );
+
+  // cwd: process.cwd(), matching `hive run` — hive_run's default target is
+  // wherever this server was launched, same as any other MCP server that
+  // operates on "the current project".
+  const child = spawn(process.execPath, [tsx, script], {
+    cwd: process.cwd(),
+    stdio: "inherit",
+    windowsHide: true,
+  });
+
+  const code = await new Promise((resolve) => {
+    child.on("error", (err) => {
+      console.error(`hive mcp could not start: ${err.message}`);
+      resolve(1);
+    });
+    child.on("close", (code) => resolve(code ?? 1));
+  });
+  process.exitCode = code;
+}
+
+async function permissionsCommand(options) {
+  const base = `http://127.0.0.1:${options.apiPort}`;
+  const token = options.token;
+  const [sub, id] = options.extraArgs ?? [];
+
+  if (sub === "list") {
+    const res = await getJson(`${base}/api/v1/permissions`, token);
+    if (!res) {
+      fail(`Cannot reach Hive server at ${base}. Is it running?`);
+    }
+    if (res.statusCode === 401) {
+      fail(
+        "Unauthorized: invalid or missing token.",
+        "Set -t/--token or HIVE_AUTH_TOKEN.",
+      );
+    }
+    if (res.statusCode !== 200) {
+      fail(`Unexpected status ${res.statusCode}: ${res.body}`);
+    }
+    let events;
+    try {
+      events = JSON.parse(res.body);
+    } catch {
+      fail("Could not parse server response.");
+    }
+    const requests = events.events || [];
+    if (requests.length === 0) {
+      console.log("No pending permission requests.");
+      return;
+    }
+    console.log("Pending permission requests:");
+    console.log(`  ${"ID".padEnd(24)} ${"Session".padEnd(20)} Action  Command`);
+    for (const r of requests) {
+      console.log(
+        `  ${(r.id || "").padEnd(24)} ${(r.sessionId || "").padEnd(20)} ${(r.action || "").padEnd(7)} ${r.command || ""}`,
+      );
+    }
+    return;
+  }
+
+  if (sub === "approve" || sub === "deny") {
+    if (!id) {
+      fail(`Usage: hive permissions ${sub} <id>`);
+    }
+    const body =
+      sub === "deny" ? { reason: options.extraArgs?.[2] || undefined } : {};
+    const res = await post(
+      `${base}/api/v1/permissions/${id}/${sub}`,
+      body,
+      token,
+    );
+    if (!res) {
+      fail(`Cannot reach Hive server at ${base}. Is it running?`);
+    }
+    if (res === 401) {
+      fail(
+        "Unauthorized: invalid or missing token.",
+        "Set -t/--token or HIVE_AUTH_TOKEN.",
+      );
+    }
+    if (res === 404) {
+      fail(`Permission request ${id} not found.`);
+    }
+    if (res !== 200) {
+      fail(`Unexpected status ${res}.`);
+    }
+    console.log(
+      `${sub.charAt(0).toUpperCase() + sub.slice(1)}d permission request ${id}.`,
+    );
+    return;
+  }
+
+  fail(
+    `Unknown permissions subcommand: ${sub || "(none)"}`,
+    "Usage: hive permissions [list|approve <id>|deny <id> [reason]]",
+  );
+}
+
+async function schedulesCommand(options) {
+  const base = `http://127.0.0.1:${options.apiPort}`;
+  const token = options.token;
+  const [sub, id] = options.extraArgs ?? [];
+
+  if (sub === "list") {
+    const res = await getJson(`${base}/api/v1/schedules`, token);
+    if (!res) {
+      fail(`Cannot reach Hive server at ${base}. Is it running?`);
+    }
+    if (res.statusCode === 401) {
+      fail(
+        "Unauthorized: invalid or missing token.",
+        "Set -t/--token or HIVE_AUTH_TOKEN.",
+      );
+    }
+    if (res.statusCode !== 200) {
+      fail(`Unexpected status ${res.statusCode}: ${res.body}`);
+    }
+    let data;
+    try {
+      data = JSON.parse(res.body);
+    } catch {
+      fail("Could not parse server response.");
+    }
+    const schedules = data.schedules || data || [];
+    if (!Array.isArray(schedules) || schedules.length === 0) {
+      console.log("No schedules.");
+      return;
+    }
+    console.log("Schedules:");
+    console.log(`  ${"ID".padEnd(24)} ${"Name".padEnd(30)} Status    Cron`);
+    for (const s of schedules) {
+      console.log(
+        `  ${(s.id || "").padEnd(24)} ${(s.name || "").padEnd(30)} ${(s.status || "").padEnd(9)} ${s.cron_expression || ""}`,
+      );
+    }
+    return;
+  }
+
+  if (sub === "enable" || sub === "disable") {
+    if (!id) {
+      fail(`Usage: hive schedules ${sub} <id>`);
+    }
+    const res = await put(
+      `${base}/api/v1/schedules/${id}`,
+      { status: sub === "enable" ? "active" : "inactive" },
+      token,
+    );
+    if (!res) {
+      fail(`Cannot reach Hive server at ${base}. Is it running?`);
+    }
+    if (res === 401) {
+      fail(
+        "Unauthorized: invalid or missing token.",
+        "Set -t/--token or HIVE_AUTH_TOKEN.",
+      );
+    }
+    if (res === 404) {
+      fail(`Schedule ${id} not found.`);
+    }
+    if (res !== 200) {
+      fail(`Unexpected status ${res}.`);
+    }
+    console.log(`Schedule ${id} ${sub === "enable" ? "enabled" : "disabled"}.`);
+    return;
+  }
+
+  fail(
+    `Unknown schedules subcommand: ${sub || "(none)"}`,
+    "Usage: hive schedules [list|enable <id>|disable <id>]",
+  );
+}
+
 async function main() {
-  const options = parseArgs(process.argv.slice(2));
+  const argv = process.argv.slice(2);
+  if (argv[0] === "run") return await runCommand(argv.slice(1));
+  if (argv[0] === "mcp") return await mcpCommand();
+
+  const options = parseArgs(argv);
 
   if (options.mode === "stop") return stopCommand(options);
   if (options.mode === "doctor") return await doctorCommand(options);
+  if (options.mode === "permissions") return permissionsCommand(options);
+  if (options.mode === "schedules") return schedulesCommand(options);
 
   if (!fs.existsSync(path.join(ROOT, "node_modules"))) {
     fail("Dependencies are not installed.", INSTALL_HINT);

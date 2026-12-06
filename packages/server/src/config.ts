@@ -169,7 +169,34 @@ export interface LlmRoutingConfig {
   cacheTtlMs: number;
 }
 
+export interface LayaFastConfig {
+  enabled: boolean;
+  /** Category confidence at or above this skips the LLM call. */
+  minConfidence: number;
+  /** Give up and fall through to the LLM/heuristics after this long. */
+  timeoutMs: number;
+  /** Laya checkpoint: "english" (default) or "multilingual". */
+  model: string;
+}
+
+export interface LayaVerifyConfig {
+  enabled: boolean;
+  /** Laya category confidence that triggers one LLM retry on disagreement. */
+  disagreeThreshold: number;
+  /** Retry the LLM once with the Laya category as a hint. */
+  retryOnce: boolean;
+  /** Attach risk/destructive advisory flags to the span. */
+  advisoryRisk: boolean;
+  /** Give up verification after this long and keep the LLM decision. */
+  timeoutMs: number;
+}
+
 export interface Config {
+  budget: {
+    enabled: boolean;
+    daily: { maxTokens: number; maxCostUsd: number };
+    perProject: Record<string, { maxTokens: number; maxCostUsd: number }>;
+  };
   harnesses: Record<HarnessId, HarnessConfig>;
   routing: {
     default: string;
@@ -184,6 +211,14 @@ export interface Config {
      */
     llmModel: string;
     llm: LlmRoutingConfig;
+    laya: LayaFastConfig;
+    layaVerify: LayaVerifyConfig;
+    classifier: {
+      backend: "laya" | "gliner-decide" | "off";
+      model: string;
+      minConfidence: number;
+      timeoutMs: number;
+    };
   };
   /**
    * Local model servers, reached directly over HTTP rather than through a
@@ -233,6 +268,26 @@ export interface Config {
     maxIterations: number;
     /** Per-task execution timeout, in milliseconds. */
     timeoutMs: number;
+    /**
+     * How long a harness may print nothing before the run is abandoned as
+     * stuck, in milliseconds. 0 turns the check off.
+     *
+     * Well under `timeoutMs` on purpose. A CLI that has said nothing for two
+     * minutes is not thinking, and waiting out the full run budget to find
+     * that out costs the budget and teaches the loop nothing.
+     */
+    idleTimeoutMs: number;
+    /**
+     * When a harness answers with silence, hand the same work to a different
+     * harness instead of asking that one again.
+     *
+     * On by default. The failure this exists for is not the CLI's fault and
+     * not the prompt's: a provider went quiet, a local model never loaded,
+     * a CLI is waiting on an interactive prompt nobody can answer. None of
+     * those get better on the second attempt against the same binary, and
+     * every other installed harness is a live alternative sitting idle.
+     */
+    harnessFallback: boolean;
     /**
      * How many harness runs may execute at once. 0 hands the decision to
      * capacity.ts, which sizes it against the machine.
@@ -295,6 +350,8 @@ export interface Config {
      * origin", which covers Vite's dev server and the Electron shell.
      */
     allowedOrigins: string[];
+    /** Token scope: "full" (default, all /api/*) or "read-only" (dashboards/logs only). */
+    tokenScopes: readonly string[];
   };
   storage: {
     cacheDir: string;
@@ -309,6 +366,14 @@ export interface Config {
   };
   secondBrain: SecondBrainConfig;
   /**
+   * Simple mode — progressive disclosure for first-time setups. Off by
+   * default. When on, Hive pins a single default harness, keeps the staged
+   * pipeline off, keeps fan-out off, and hides advanced settings in the UI.
+   * The permission gate and the budget check always stay on — simple mode
+   * never loosens either of them.
+   */
+  simpleMode: boolean;
+  /**
    * First-run state. `completed` gates the setup screen, which asks the one
    * question Hive cannot discover — which model to route with — and seeds
    * soul.md from what it finds. See setup.ts.
@@ -319,6 +384,21 @@ export interface Config {
     /** Bumped when setup starts asking something new. */
     version: number;
   };
+  /**
+   * Hive checking whether a newer Hive exists. Not about the projects Hive
+   * works on — this is the app telling you to update itself. See updates.ts.
+   */
+  updates: {
+    /** Off means never reach GitHub, and the UI never shows a notice. */
+    enabled: boolean;
+    /**
+     * `owner/repo` to check. Empty reads it from the `origin` remote, so a
+     * fork checks itself rather than upstream.
+     */
+    repo: string;
+    /** How often the background watcher looks, and the cache TTL. */
+    checkIntervalHours: number;
+  };
   general: {
     defaultProjectId: string;
     /**
@@ -328,9 +408,32 @@ export interface Config {
      */
     rootDirectory: string;
   };
+  mcp: {
+    /**
+     * Absolute paths `hive mcp`'s `hive_run` tool may target, each also
+     * covering its subdirectories. Empty means unrestricted, for backward
+     * compatibility with existing setups.
+     *
+     * This is the only guard between an MCP client and every git repo on
+     * the machine: the client is itself an LLM, and one that reads
+     * prompt-injected repo content can be talked into calling `hive_run`
+     * with an arbitrary `cwd` and `yes: true` (which disables the
+     * destructive-command approval gate). Set this once `hive mcp` is
+     * exposed to a client you don't fully trust.
+     */
+    allowedRoots: string[];
+  };
 }
 
 let cachedConfig: Config | null = null;
+/**
+ * Whether the cached config was built from defaults because no
+ * hive.config.json existed — i.e. this is a first run. Startup uses it to
+ * tell "bootstrap a fresh install" (turn on every installed harness) apart
+ * from "a config the user already wrote" (whose enabled flags must be left
+ * alone; re-enabling everything on every boot silently undoes Settings).
+ */
+let lastLoadWasFresh = false;
 
 /**
  * Loads configuration by layering, in increasing priority:
@@ -351,8 +454,10 @@ export function loadConfig(configPath?: string): Config {
 
   const configFilePath =
     configPath || path.join(process.cwd(), "hive.config.json");
+  let foundFile = false;
   try {
     if (fs.existsSync(configFilePath)) {
+      foundFile = true;
       const raw = fs.readFileSync(configFilePath, "utf8");
       const overrides = JSON.parse(raw);
       deepMerge(config, overrides);
@@ -363,6 +468,7 @@ export function loadConfig(configPath?: string): Config {
       err instanceof Error ? err.message : err,
     );
   }
+  lastLoadWasFresh = !foundFile;
 
   if (process.env.PORT) {
     const port = parseInt(process.env.PORT, 10);
@@ -390,8 +496,85 @@ export function loadConfig(configPath?: string): Config {
     config.routing.llm.model = config.routing.llmModel;
   }
 
+  // Migration: `routing.laya` and `routing.layaVerify` predate the unified
+  // `routing.classifier` block. Merge them so older configs keep working.
+  if (!config.routing.classifier) {
+    const laya = config.routing.laya;
+    const layaVerify = config.routing.layaVerify;
+    if (laya?.enabled || layaVerify?.enabled) {
+      config.routing.classifier = {
+        backend: "laya",
+        minConfidence: laya?.minConfidence ?? 0.85,
+        timeoutMs: laya?.timeoutMs ?? 1500,
+        model: laya?.model ?? "english",
+      };
+    } else {
+      config.routing.classifier = {
+        backend: "off",
+        minConfidence: 0.85,
+        timeoutMs: 1500,
+        model: "english",
+      };
+    }
+  }
+
   cachedConfig = config;
+
+  // Start fs.watch on the config file if it actually exists on disk.
+  // This allows in-process updates when hive.config.json is edited without
+  // requiring a restart. The watch handle is unref()'d so it doesn't hold
+  // the Node process open.
+  if (foundFile) {
+    startConfigWatch(configFilePath);
+  }
+
   return config;
+}
+
+/** Starts fs.watch on the given config file path. Best-effort: some
+ *  environments (CI, locked-down containers) don't permit inotify; that
+ *  must not prevent the server from starting. */
+function startConfigWatch(configFilePath: string): void {
+  let watcher: fs.FSWatcher | null;
+  try {
+    watcher = fs.watch(configFilePath, (eventType, filename) => {
+      // fs.watch emits 'rename' when the watched file is deleted/renamed away.
+      if (eventType === "rename" && !filename) {
+        console.warn(
+          `Config file ${configFilePath} was removed; keeping cached config.`,
+        );
+        return;
+      }
+      // Re-read the file and deep-merge into the same cached object so
+      // existing in-memory references see the updates immediately.
+      try {
+        if (fs.existsSync(configFilePath)) {
+          const raw = fs.readFileSync(configFilePath, "utf8");
+          const overrides = JSON.parse(raw);
+          deepMerge(cachedConfig, overrides);
+          console.log(`Config reloaded from ${configFilePath}`);
+        }
+      } catch (err) {
+        console.warn(
+          `Could not reload config from ${configFilePath}:`,
+          err instanceof Error ? err.message : err,
+        );
+      }
+    });
+  } catch (err) {
+    console.warn(
+      `Could not watch config file ${configFilePath} for changes (config reload disabled):`,
+      err instanceof Error ? err.message : err,
+    );
+    return;
+  }
+  // Swallow watch errors (e.g. EPERM in CI / locked-down containers) so a
+  // failed file watch never crashes the process.
+  watcher.on("error", () => {
+    // Intentionally no-op: config reload is best-effort.
+  });
+  // unref() the watch handle so it doesn't keep the Node process open.
+  watcher.unref();
 }
 
 /** Resolves the on-disk path hive.config.json is read from and saved to. */
@@ -412,6 +595,28 @@ export function saveConfig(config: Config, configPath?: string): void {
 /** Only exposed for tests that need to force a fresh load from disk. */
 export function resetConfigCache(): void {
   cachedConfig = null;
+  lastLoadWasFresh = false;
+}
+
+/** Whether the cached load found no config file and used built-in defaults. */
+export function wasConfigLoadedFresh(): boolean {
+  return lastLoadWasFresh;
+}
+
+/**
+ * Whether config lets this harness run.
+ *
+ * `enabled: false` is the user saying no, and every spawn path must honour
+ * it — a pin, a fan-out subtask, the silence fallback. A harness with no
+ * config block at all (the local-model direct ones, which are not in
+ * HARNESS_IDS) counts as enabled: there is no switch to have been turned
+ * off.
+ */
+export function harnessEnabled(config: Config, name: string): boolean {
+  const block = (
+    config.harnesses as Record<string, { enabled?: boolean } | undefined>
+  )[name];
+  return block?.enabled !== false;
 }
 
 export function deepMerge(target: any, source: any): void {
@@ -620,6 +825,25 @@ export function createDefaultConfig(): Config {
         minConfidence: 0.5,
         cacheTtlMs: 5 * 60 * 1000,
       },
+      laya: {
+        enabled: false,
+        minConfidence: 0.85,
+        timeoutMs: 1500,
+        model: "english",
+      },
+      classifier: {
+        backend: "off",
+        model: "english",
+        minConfidence: 0.85,
+        timeoutMs: 1500,
+      },
+      layaVerify: {
+        enabled: false,
+        disagreeThreshold: 0.85,
+        retryOnce: true,
+        advisoryRisk: true,
+        timeoutMs: 1500,
+      },
     },
     permission: {
       enabled: true,
@@ -640,6 +864,8 @@ export function createDefaultConfig(): Config {
     loop: {
       maxIterations: 10,
       timeoutMs: 300000,
+      idleTimeoutMs: 120000,
+      harnessFallback: true,
       maxConcurrentAgents: 0,
       pipeline: {
         enabled: false,
@@ -663,6 +889,7 @@ export function createDefaultConfig(): Config {
       host: "127.0.0.1",
       authToken: "",
       allowedOrigins: [],
+      tokenScopes: ["full"],
     },
     storage: {
       cacheDir: "./.hive-cache",
@@ -685,14 +912,28 @@ export function createDefaultConfig(): Config {
       },
     },
     secondBrain: createDefaultSecondBrainConfig(),
+    simpleMode: false,
     setup: {
       completed: false,
       completedAt: 0,
       version: 0,
     },
+    updates: {
+      enabled: true,
+      repo: "",
+      checkIntervalHours: 6,
+    },
     general: {
       defaultProjectId: "",
       rootDirectory: "",
+    },
+    mcp: {
+      allowedRoots: [],
+    },
+    budget: {
+      enabled: false,
+      daily: { maxTokens: 0, maxCostUsd: 0 },
+      perProject: {},
     },
   };
 }

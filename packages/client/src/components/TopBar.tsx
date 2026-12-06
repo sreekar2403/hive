@@ -1,7 +1,9 @@
 import { Moon, Sun, Wifi, WifiOff } from "lucide-react";
 import { ProjectSwitcher } from "./ProjectSwitcher";
-import { IconButton, StatusDot, useTheme } from "./ui";
+import { IconButton, StatusDot } from "./ui";
+import { useTheme } from "../themes";
 import { useServerStatus } from "../state/useServerStatus";
+import { UpdateNotice } from "./UpdateNotice";
 
 /**
  * Global bar: which project you are scoped to, whether the swarm is
@@ -9,7 +11,7 @@ import { useServerStatus } from "../state/useServerStatus";
  * actions belong in each page's own header.
  */
 export function TopBar() {
-  const { theme, setTheme } = useTheme();
+  const { resolvedMode, toggleMode } = useTheme();
   const { online, activeTasks } = useServerStatus();
 
   return (
@@ -17,6 +19,8 @@ export function TopBar() {
       <ProjectSwitcher />
 
       <div className="flex items-center gap-3">
+        <UpdateNotice />
+
         {activeTasks > 0 ? (
           <span className="flex items-center gap-1.5 text-[12px] text-muted">
             <StatusDot tone="accent" pulse />
@@ -44,12 +48,14 @@ export function TopBar() {
 
         <IconButton
           size="sm"
-          onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+          onClick={toggleMode}
           aria-label={
-            theme === "dark" ? "Switch to light theme" : "Switch to dark theme"
+            resolvedMode === "dark"
+              ? "Switch to light mode"
+              : "Switch to dark mode"
           }
         >
-          {theme === "dark" ? (
+          {resolvedMode === "dark" ? (
             <Sun className="size-4" />
           ) : (
             <Moon className="size-4" />

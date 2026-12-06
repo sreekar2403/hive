@@ -3,30 +3,34 @@
     "ollama": "http://localhost:11434",
     "lmstudio": "http://localhost:1234"
   },
+  "vision": {
+    "model": "",
+    "always": false
+  },
   "harnesses": {
     "opencode": {
-      "enabled": true,
+      "enabled": false,
       "path": "opencode",
-      "defaultModel": "mimo-v2.5-free",
+      "defaultModel": "claude-sonnet-4",
       "args": [],
       "concurrency": 2
     },
     "claude-code": {
-      "enabled": true,
+      "enabled": false,
       "path": "claude",
       "defaultModel": "claude-sonnet-4",
       "args": [],
       "concurrency": 2
     },
     "pi": {
-      "enabled": true,
+      "enabled": false,
       "path": "pi",
-      "defaultModel": "ornith-1.5:35b",
+      "defaultModel": "claude-sonnet-4",
       "args": [],
       "concurrency": 2
     },
     "codex": {
-      "enabled": true,
+      "enabled": false,
       "path": "codex",
       "defaultModel": "",
       "args": [],
@@ -157,10 +161,10 @@
         "enabled": true
       }
     ],
-    "llmModel": "claude-code/anthropic/haiku",
+    "llmModel": "",
     "llm": {
       "enabled": true,
-      "model": "claude-code/anthropic/haiku",
+      "model": "",
       "selectModel": true,
       "timeoutMs": 20000,
       "minConfidence": 0.5,
@@ -184,14 +188,22 @@
     "gateOn": "commands"
   },
   "loop": {
-    "maxIterations": 8,
+    "maxIterations": 10,
     "timeoutMs": 300000,
-    "maxConcurrentAgents": 3,
+    "idleTimeoutMs": 120000,
+    "harnessFallback": true,
+    "maxConcurrentAgents": 0,
     "pipeline": {
       "enabled": false,
       "plan": true,
       "maxRepairs": 2,
       "testCommand": ""
+    },
+    "fanout": {
+      "enabled": true,
+      "maxSubtasks": 4,
+      "merge": true,
+      "plannerTimeoutMs": 120000
     },
     "retry": {
       "enabled": true,
@@ -202,15 +214,14 @@
     "port": 3001,
     "host": "127.0.0.1",
     "authToken": "",
-    "allowedOrigins": [],
-    "authTokenSet": false
+    "allowedOrigins": []
   },
   "storage": {
     "cacheDir": "./.hive-cache"
   },
   "office": {
-    "gridCols": 20,
-    "gridRows": 10,
+    "gridCols": 16,
+    "gridRows": 9,
     "tileSize": 64
   },
   "kanban": {
@@ -238,7 +249,7 @@
         "periodic": true
       },
       "batchIntervalMs": 21600000,
-      "model": "opencode/opencode/hy3-free",
+      "model": "",
       "minConfidence": 0.35,
       "maxSuggestionsPerBatch": 5
     },
@@ -254,12 +265,20 @@
     }
   },
   "setup": {
-    "completed": true,
-    "completedAt": 1787755329377,
-    "version": 1
+    "completed": false,
+    "completedAt": 0,
+    "version": 0
   },
   "general": {
     "defaultProjectId": "",
     "rootDirectory": ""
+  },
+  "updates": {
+    "enabled": true,
+    "repo": "",
+    "checkIntervalHours": 6
+  },
+  "mcp": {
+    "allowedRoots": []
   }
 }

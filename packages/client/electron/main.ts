@@ -1,7 +1,14 @@
-import { app, BrowserWindow, globalShortcut } from "electron";
+import { app, BrowserWindow, globalShortcut, ipcMain, nativeTheme } from "electron";
 import * as path from "path";
 
 let mainWindow: BrowserWindow | null = null;
+
+// Must match `build.appId` in package.json. Without it Windows falls back to
+// Electron's own AppUserModelID, so the shell groups the window under Electron
+// and a pinned shortcut shows the default Electron icon rather than ours.
+const APP_ID = "com.hive.desktop";
+
+const ICON_FILE = process.platform === "win32" ? "icon.ico" : "icon.png";
 
 function createWindow() {
   mainWindow = new BrowserWindow({
@@ -18,8 +25,10 @@ function createWindow() {
     // renderer paints.
     backgroundColor: "#0e1013",
     // Window + taskbar icon (the bundle/installer icon comes from
-    // electron-builder via electron/icons/icon.ico).
-    icon: path.join(__dirname, "..", "icons", "icon.png"),
+    // electron-builder via electron/icons/icon.ico). Windows wants the .ico:
+    // it carries every size from 16px up, so the taskbar and Alt-Tab pick a
+    // crisp one instead of downscaling the 512px png.
+    icon: path.join(__dirname, "..", "icons", ICON_FILE),
     show: false,
   });
 
@@ -42,8 +51,20 @@ function createWindow() {
   }
 }
 
+if (process.platform === "win32") {
+  app.setAppUserModelId(APP_ID);
+}
+
 app.whenReady().then(() => {
   createWindow();
+
+  // Keep OS chrome (scrollbars, titlebar accents) on the app's resolved mode.
+  // themeSource is global; the renderer sends on every resolved-mode change.
+  ipcMain.on("nativeTheme:set", (_event, mode: unknown) => {
+    if (mode === "light" || mode === "dark") {
+      nativeTheme.themeSource = mode;
+    }
+  });
 
   const toggleDevTools = () => {
     const contents = BrowserWindow.getFocusedWindow()?.webContents;
