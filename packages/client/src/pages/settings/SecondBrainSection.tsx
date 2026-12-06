@@ -216,155 +216,155 @@ export function SecondBrainSection({
                 Learning
               </div>
             </div>
-          <div className="flex flex-col gap-1.5">
-            <span className="text-[12px] font-medium text-ink">
-              Learn from runs
-            </span>
-            <div className="flex items-center gap-2 h-9">
-              <Switch
-                checked={draft.secondBrain.learning.enabled}
-                onChange={(v) => setLearning({ enabled: v })}
-                label="Enabled"
-              />
-            </div>
-          </div>
-
-          <div className="flex flex-col gap-1.5">
-            <span className="text-[12px] font-medium text-ink">
-              LLM model for synthesis
-            </span>
-            <div className="flex items-center gap-2 h-9">
-              <HelpCircle className="size-4 text-faint" />
-              <span className="text-[12px] text-muted">
-                Empty = heuristics only. Use catalog id (e.g.
-                opencode/anthropic/claude-3-5-sonnet).
+            <div className="flex flex-col gap-1.5">
+              <span className="text-[12px] font-medium text-ink">
+                Learn from runs
               </span>
+              <div className="flex items-center gap-2 h-9">
+                <Switch
+                  checked={draft.secondBrain.learning.enabled}
+                  onChange={(v) => setLearning({ enabled: v })}
+                  label="Enabled"
+                />
+              </div>
             </div>
-          </div>
 
-          <Field
-            label="Model catalog id"
-            hint="harness/provider/model — leave blank for heuristic-only mode"
-            className="col-span-2 max-w-lg"
-          >
-            {(id) => (
-              <Select
-                id={id}
-                className="font-mono text-[12px]"
-                value={draft.secondBrain.learning.model}
-                onChange={(e) => setLearning({ model: e.target.value })}
-              >
-                <option value="">Heuristics only (no model)</option>
-                {modelOptionGroups.map(([harness, options]) => (
-                  <optgroup key={harness} label={harness}>
-                    {options.map((opt) => (
-                      <option key={opt.value} value={opt.value}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </optgroup>
-                ))}
-              </Select>
-            )}
-          </Field>
+            <div className="flex flex-col gap-1.5">
+              <span className="text-[12px] font-medium text-ink">
+                LLM model for synthesis
+              </span>
+              <div className="flex items-center gap-2 h-9">
+                <HelpCircle className="size-4 text-faint" />
+                <span className="text-[12px] text-muted">
+                  Empty = heuristics only. Use catalog id (e.g.
+                  opencode/anthropic/claude-3-5-sonnet).
+                </span>
+              </div>
+            </div>
 
-          <Field
-            label="Batch interval"
-            hint="How often the periodic synthesis runs (ms). Default 6h."
-            className="max-w-xs"
-          >
-            {(id) => (
-              <Input
-                id={id}
-                type="number"
-                min={60000}
-                step={60000}
-                value={draft.secondBrain.learning.batchIntervalMs}
-                onChange={(e) =>
-                  setLearning({
-                    batchIntervalMs: Math.max(
-                      60000,
-                      Number(e.target.value) || 60000,
-                    ),
-                  })
-                }
-              />
-            )}
-          </Field>
+            <Field
+              label="Model catalog id"
+              hint="harness/provider/model — leave blank for heuristic-only mode"
+              className="col-span-2 max-w-lg"
+            >
+              {(id) => (
+                <Select
+                  id={id}
+                  className="font-mono text-[12px]"
+                  value={draft.secondBrain.learning.model}
+                  onChange={(e) => setLearning({ model: e.target.value })}
+                >
+                  <option value="">Heuristics only (no model)</option>
+                  {modelOptionGroups.map(([harness, options]) => (
+                    <optgroup key={harness} label={harness}>
+                      {options.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </Select>
+              )}
+            </Field>
 
-          <Field
-            label="Min confidence"
-            hint="Records below this are stored but never surfaced to agents (0–1)."
-            className="max-w-xs"
-          >
-            {(id) => (
-              <Input
-                id={id}
-                type="number"
-                min={0}
-                max={1}
-                step={0.05}
-                value={draft.secondBrain.learning.minConfidence}
-                onChange={(e) => {
-                  const v = Math.max(
-                    0,
-                    Math.min(1, Number(e.target.value) || 0),
-                  );
-                  setLearning({ minConfidence: v });
-                }}
-              />
-            )}
-          </Field>
+            <Field
+              label="Batch interval"
+              hint="How often the periodic synthesis runs (ms). Default 6h."
+              className="max-w-xs"
+            >
+              {(id) => (
+                <Input
+                  id={id}
+                  type="number"
+                  min={60000}
+                  step={60000}
+                  value={draft.secondBrain.learning.batchIntervalMs}
+                  onChange={(e) =>
+                    setLearning({
+                      batchIntervalMs: Math.max(
+                        60000,
+                        Number(e.target.value) || 60000,
+                      ),
+                    })
+                  }
+                />
+              )}
+            </Field>
 
-          <Field
-            label="Max suggestions / batch"
-            hint="Cap on soul.md suggestions queued per periodic run."
-            className="max-w-xs"
-          >
-            {(id) => (
-              <Input
-                id={id}
-                type="number"
-                min={0}
-                max={20}
-                value={draft.secondBrain.learning.maxSuggestionsPerBatch}
-                onChange={(e) =>
-                  setLearning({
-                    maxSuggestionsPerBatch: Math.max(
+            <Field
+              label="Min confidence"
+              hint="Records below this are stored but never surfaced to agents (0–1)."
+              className="max-w-xs"
+            >
+              {(id) => (
+                <Input
+                  id={id}
+                  type="number"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={draft.secondBrain.learning.minConfidence}
+                  onChange={(e) => {
+                    const v = Math.max(
                       0,
-                      Number(e.target.value) || 0,
-                    ),
-                  })
-                }
-              />
-            )}
-          </Field>
+                      Math.min(1, Number(e.target.value) || 0),
+                    );
+                    setLearning({ minConfidence: v });
+                  }}
+                />
+              )}
+            </Field>
 
-          <div className="col-span-2">
-            <div className="eyebrow mb-2">Immediate triggers</div>
-            <div className="grid grid-cols-2 gap-3">
-              <Switch
-                checked={draft.secondBrain.learning.triggers.onFailure}
-                onChange={(v) => setTriggers({ onFailure: v })}
-                label="On failure"
-              />
-              <Switch
-                checked={draft.secondBrain.learning.triggers.onCorrection}
-                onChange={(v) => setTriggers({ onCorrection: v })}
-                label="On correction"
-              />
-              <Switch
-                checked={draft.secondBrain.learning.triggers.onExplicitNote}
-                onChange={(v) => setTriggers({ onExplicitNote: v })}
-                label="On explicit note"
-              />
-              <Switch
-                checked={draft.secondBrain.learning.triggers.periodic}
-                onChange={(v) => setTriggers({ periodic: v })}
-                label="Periodic (timer)"
-              />
+            <Field
+              label="Max suggestions / batch"
+              hint="Cap on soul.md suggestions queued per periodic run."
+              className="max-w-xs"
+            >
+              {(id) => (
+                <Input
+                  id={id}
+                  type="number"
+                  min={0}
+                  max={20}
+                  value={draft.secondBrain.learning.maxSuggestionsPerBatch}
+                  onChange={(e) =>
+                    setLearning({
+                      maxSuggestionsPerBatch: Math.max(
+                        0,
+                        Number(e.target.value) || 0,
+                      ),
+                    })
+                  }
+                />
+              )}
+            </Field>
+
+            <div className="col-span-2">
+              <div className="eyebrow mb-2">Immediate triggers</div>
+              <div className="grid grid-cols-2 gap-3">
+                <Switch
+                  checked={draft.secondBrain.learning.triggers.onFailure}
+                  onChange={(v) => setTriggers({ onFailure: v })}
+                  label="On failure"
+                />
+                <Switch
+                  checked={draft.secondBrain.learning.triggers.onCorrection}
+                  onChange={(v) => setTriggers({ onCorrection: v })}
+                  label="On correction"
+                />
+                <Switch
+                  checked={draft.secondBrain.learning.triggers.onExplicitNote}
+                  onChange={(v) => setTriggers({ onExplicitNote: v })}
+                  label="On explicit note"
+                />
+                <Switch
+                  checked={draft.secondBrain.learning.triggers.periodic}
+                  onChange={(v) => setTriggers({ periodic: v })}
+                  label="Periodic (timer)"
+                />
+              </div>
             </div>
-          </div>
           </section>
 
           <section
@@ -377,63 +377,63 @@ export function SecondBrainSection({
                 Routing augmentation
               </div>
             </div>
-          <div className="flex flex-col gap-1.5">
-            <span className="text-[12px] font-medium text-ink">
-              Augment keyword routing
-            </span>
-            <div className="flex items-center gap-2 h-9">
-              <Switch
-                checked={draft.secondBrain.routing.augment}
-                onChange={(v) => setRouting({ augment: v })}
-                label="Enabled"
-              />
+            <div className="flex flex-col gap-1.5">
+              <span className="text-[12px] font-medium text-ink">
+                Augment keyword routing
+              </span>
+              <div className="flex items-center gap-2 h-9">
+                <Switch
+                  checked={draft.secondBrain.routing.augment}
+                  onChange={(v) => setRouting({ augment: v })}
+                  label="Enabled"
+                />
+              </div>
             </div>
-          </div>
 
-          <Field
-            label="Min samples"
-            hint="Learned routing needs this many observations before it speaks up."
-            className="max-w-xs"
-          >
-            {(id) => (
-              <Input
-                id={id}
-                type="number"
-                min={1}
-                max={50}
-                value={draft.secondBrain.routing.minSamples}
-                onChange={(e) =>
-                  setRouting({
-                    minSamples: Math.max(1, Number(e.target.value) || 1),
-                  })
-                }
-              />
-            )}
-          </Field>
+            <Field
+              label="Min samples"
+              hint="Learned routing needs this many observations before it speaks up."
+              className="max-w-xs"
+            >
+              {(id) => (
+                <Input
+                  id={id}
+                  type="number"
+                  min={1}
+                  max={50}
+                  value={draft.secondBrain.routing.minSamples}
+                  onChange={(e) =>
+                    setRouting({
+                      minSamples: Math.max(1, Number(e.target.value) || 1),
+                    })
+                  }
+                />
+              )}
+            </Field>
 
-          <Field
-            label="Min margin"
-            hint="Success-rate gap required before learned signal overrides a rule (0–1)."
-            className="max-w-xs"
-          >
-            {(id) => (
-              <Input
-                id={id}
-                type="number"
-                min={0}
-                max={1}
-                step={0.05}
-                value={draft.secondBrain.routing.minMargin}
-                onChange={(e) => {
-                  const v = Math.max(
-                    0,
-                    Math.min(1, Number(e.target.value) || 0),
-                  );
-                  setRouting({ minMargin: v });
-                }}
-              />
-            )}
-          </Field>
+            <Field
+              label="Min margin"
+              hint="Success-rate gap required before learned signal overrides a rule (0–1)."
+              className="max-w-xs"
+            >
+              {(id) => (
+                <Input
+                  id={id}
+                  type="number"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={draft.secondBrain.routing.minMargin}
+                  onChange={(e) => {
+                    const v = Math.max(
+                      0,
+                      Math.min(1, Number(e.target.value) || 0),
+                    );
+                    setRouting({ minMargin: v });
+                  }}
+                />
+              )}
+            </Field>
           </section>
 
           <section
@@ -446,72 +446,72 @@ export function SecondBrainSection({
                 Retrieval limits
               </div>
             </div>
-          <Field
-            label="Max preferences in briefing"
-            hint="Cap on injected user preferences so they don't crowd the prompt."
-            className="max-w-xs"
-          >
-            {(id) => (
-              <Input
-                id={id}
-                type="number"
-                min={0}
-                max={50}
-                value={draft.secondBrain.retrieval.maxPreferences}
-                onChange={(e) =>
-                  setRetrieval({
-                    maxPreferences: Math.max(0, Number(e.target.value) || 0),
-                  })
-                }
-              />
-            )}
-          </Field>
+            <Field
+              label="Max preferences in briefing"
+              hint="Cap on injected user preferences so they don't crowd the prompt."
+              className="max-w-xs"
+            >
+              {(id) => (
+                <Input
+                  id={id}
+                  type="number"
+                  min={0}
+                  max={50}
+                  value={draft.secondBrain.retrieval.maxPreferences}
+                  onChange={(e) =>
+                    setRetrieval({
+                      maxPreferences: Math.max(0, Number(e.target.value) || 0),
+                    })
+                  }
+                />
+              )}
+            </Field>
 
-          <Field
-            label="Max lessons in briefing"
-            hint="Cap on injected lessons from past tasks."
-            className="max-w-xs"
-          >
-            {(id) => (
-              <Input
-                id={id}
-                type="number"
-                min={0}
-                max={50}
-                value={draft.secondBrain.retrieval.maxLessons}
-                onChange={(e) =>
-                  setRetrieval({
-                    maxLessons: Math.max(0, Number(e.target.value) || 0),
-                  })
-                }
-              />
-            )}
-          </Field>
+            <Field
+              label="Max lessons in briefing"
+              hint="Cap on injected lessons from past tasks."
+              className="max-w-xs"
+            >
+              {(id) => (
+                <Input
+                  id={id}
+                  type="number"
+                  min={0}
+                  max={50}
+                  value={draft.secondBrain.retrieval.maxLessons}
+                  onChange={(e) =>
+                    setRetrieval({
+                      maxLessons: Math.max(0, Number(e.target.value) || 0),
+                    })
+                  }
+                />
+              )}
+            </Field>
 
-          <Field
-            label="Max briefing chars"
-            hint="Hard cap on the briefing text injected into the agent prompt."
-            className="max-w-xs"
-          >
-            {(id) => (
-              <Input
-                id={id}
-                type="number"
-                min={500}
-                max={10000}
-                step={100}
-                value={draft.secondBrain.retrieval.maxBriefingChars}
-                onChange={(e) =>
-                  setRetrieval({
-                    maxBriefingChars: Math.max(
-                      500,
-                      Number(e.target.value) || 500,
-                    ),
-                  })
-                }
-              />
-            )}
-          </Field>
+            <Field
+              label="Max briefing chars"
+              hint="Hard cap on the briefing text injected into the agent prompt."
+              className="max-w-xs"
+            >
+              {(id) => (
+                <Input
+                  id={id}
+                  type="number"
+                  min={500}
+                  max={10000}
+                  step={100}
+                  value={draft.secondBrain.retrieval.maxBriefingChars}
+                  onChange={(e) =>
+                    setRetrieval({
+                      maxBriefingChars: Math.max(
+                        500,
+                        Number(e.target.value) || 500,
+                      ),
+                    })
+                  }
+                />
+              )}
+            </Field>
           </section>
         </div>
       </Card>

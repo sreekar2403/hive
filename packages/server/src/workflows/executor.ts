@@ -22,16 +22,24 @@ import {
  * Convenience isolation only (spec §4): the app already spawns
  * shell-capable agents locally, so this is not a security boundary.
  */
-export function evalExpression(code: string, vars: Record<string, string>): unknown {
+export function evalExpression(
+  code: string,
+  vars: Record<string, string>,
+): unknown {
   return vm.runInNewContext(`(${code})`, { ...vars }, { timeout: 1000 });
 }
 
-export function renderTemplate(template: string, vars: Record<string, string>): string {
+export function renderTemplate(
+  template: string,
+  vars: Record<string, string>,
+): string {
   const missing = [...template.matchAll(/\{\{(\w+)\}\}/g)]
     .map((m) => m[1])
     .find((name) => !Object.prototype.hasOwnProperty.call(vars, name));
   if (missing) {
-    throw new Error(`Unknown variable {{${missing}}}: no earlier step produced it.`);
+    throw new Error(
+      `Unknown variable {{${missing}}}: no earlier step produced it.`,
+    );
   }
   return interpolate(template, vars);
 }
@@ -48,7 +56,9 @@ async function runHttp(
   const method = (str(node.data, "method") || "GET").toUpperCase();
   const url = interpolate(str(node.data, "url"), vars).trim();
   if (!url) throw new Error(`"${nodeLabel(node)}" needs a URL.`);
-  const body = str(node.data, "body") ? interpolate(str(node.data, "body"), vars) : undefined;
+  const body = str(node.data, "body")
+    ? interpolate(str(node.data, "body"), vars)
+    : undefined;
   const res = await deps.fetchText(url, { method, body });
   if (res.status < 200 || res.status >= 300) {
     throw new Error(`HTTP ${method} ${url} failed with status ${res.status}.`);
@@ -67,23 +77,45 @@ export function htmlToText(html: string): string {
     .slice(0, 20000);
 }
 
-export class WorkflowRunError extends Error { readonly status: number; constructor(status: number, message: string) { super(message); this.status = status; } }
+export class WorkflowRunError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
 
-export interface AgentResult { output: string; filesChanged: string[] }
+export interface AgentResult {
+  output: string;
+  filesChanged: string[];
+}
 export interface FetchResult {
   status: number;
   text: string;
 }
 
 export interface WorkflowExecDeps {
-  runAgentTask(input: { prompt: string; harness: string; model: string; projectId: string | null; timeoutMs: number }): Promise<AgentResult>;
+  runAgentTask(input: {
+    prompt: string;
+    harness: string;
+    model: string;
+    projectId: string | null;
+    timeoutMs: number;
+  }): Promise<AgentResult>;
   execCommand(command: string, cwd: string): { ok: boolean; output: string };
   resolveProjectDir(projectId: string | null): string;
   readFile(cwd: string, rel: string): Promise<string>;
   writeFile(cwd: string, rel: string, content: string): Promise<void>;
   globFiles(cwd: string, pattern: string): Promise<string[]>;
-  fetchText(url: string, init?: { method?: string; body?: string }): Promise<FetchResult>;
-  searchBrain(projectId: string | null, query: string, maxResults: number): Promise<string>;
+  fetchText(
+    url: string,
+    init?: { method?: string; body?: string },
+  ): Promise<FetchResult>;
+  searchBrain(
+    projectId: string | null,
+    query: string,
+    maxResults: number,
+  ): Promise<string>;
   webHarness(): string | null;
   destructivePatterns: string[];
   requestApproval(
@@ -91,7 +123,12 @@ export interface WorkflowExecDeps {
     nodeId: string,
     instructions: string,
   ): Promise<{ approved: boolean; note?: string }>;
-  resolveApproval(runId: string, nodeId: string, approved: boolean, note?: string): void;
+  resolveApproval(
+    runId: string,
+    nodeId: string,
+    approved: boolean,
+    note?: string,
+  ): void;
 }
 
 /**
@@ -112,7 +149,10 @@ export function destructivePatternsFromConfig(): string[] {
  * permissions.ts: quoted regions are blanked first, patterns are regex-
  * escaped, and \b applies where the pattern starts/ends with a word char.
  */
-export function matchesDestructive(command: string, patterns: string[]): boolean {
+export function matchesDestructive(
+  command: string,
+  patterns: string[],
+): boolean {
   const stripped = command.replace(/"[^"]*"|'[^']*'/g, " ");
   return patterns.some((p) => {
     if (!p) return false;
@@ -165,7 +205,12 @@ export function requestApproval(
   });
 }
 
-export function resolveApproval(runId: string, nodeId: string, approved: boolean, note?: string): void {
+export function resolveApproval(
+  runId: string,
+  nodeId: string,
+  approved: boolean,
+  note?: string,
+): void {
   const waiter = approvers.get(runId);
   if (!waiter || waiter.nodeId !== nodeId) {
     throw new WorkflowRunError(409, `No pending approval for that step.`);
@@ -174,14 +219,29 @@ export function resolveApproval(runId: string, nodeId: string, approved: boolean
   waiter.resolve({ approved, note });
 }
 
-function defaultExecCommand(command: string, cwd: string): { ok: boolean; output: string } {
+function defaultExecCommand(
+  command: string,
+  cwd: string,
+): { ok: boolean; output: string } {
   try {
-    const out = execFileSync(command, { cwd, shell: true, timeout: 120_000, maxBuffer: 4 * 1024 * 1024, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }) as unknown as string;
+    const out = execFileSync(command, {
+      cwd,
+      shell: true,
+      timeout: 120_000,
+      maxBuffer: 4 * 1024 * 1024,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    }) as unknown as string;
     return { ok: true, output: String(out ?? "").slice(0, 20000) };
   } catch (err) {
     const e = err as { stdout?: unknown; stderr?: unknown; message?: string };
-    const out = [e.stdout, e.stderr].filter((x) => typeof x === "string").join("\n");
-    return { ok: false, output: (out || e.message || "command failed").slice(0, 20000) };
+    const out = [e.stdout, e.stderr]
+      .filter((x) => typeof x === "string")
+      .join("\n");
+    return {
+      ok: false,
+      output: (out || e.message || "command failed").slice(0, 20000),
+    };
   }
 }
 
@@ -205,10 +265,39 @@ export function projectPath(cwd: string, rel: string): string {
 
 /** Extensions never useful as LLM context — skipped during folder reads. */
 const BINARY_EXTENSIONS = new Set([
-  ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".bmp", ".svg",
-  ".pdf", ".zip", ".tar", ".gz", ".7z", ".exe", ".dll", ".so", ".dylib",
-  ".node", ".pyc", ".pyo", ".class", ".o", ".a", ".lib", ".mp3", ".mp4",
-  ".wav", ".avi", ".mov", ".ttf", ".otf", ".woff", ".woff2",
+  ".png",
+  ".jpg",
+  ".jpeg",
+  ".gif",
+  ".webp",
+  ".ico",
+  ".bmp",
+  ".svg",
+  ".pdf",
+  ".zip",
+  ".tar",
+  ".gz",
+  ".7z",
+  ".exe",
+  ".dll",
+  ".so",
+  ".dylib",
+  ".node",
+  ".pyc",
+  ".pyo",
+  ".class",
+  ".o",
+  ".a",
+  ".lib",
+  ".mp3",
+  ".mp4",
+  ".wav",
+  ".avi",
+  ".mov",
+  ".ttf",
+  ".otf",
+  ".woff",
+  ".woff2",
 ]);
 
 const MAX_READ_FILES = 20;
@@ -232,7 +321,10 @@ export function globProjectFiles(cwd: string, pattern: string): string[] {
     return fs.statSync(abs).isFile() ? [abs] : [];
   }
   const starStar = norm.indexOf("**");
-  const baseDir = starStar >= 0 ? norm.slice(0, starStar).replace(/\/$/, "") : norm.slice(0, norm.indexOf("*")).replace(/\/$/, "");
+  const baseDir =
+    starStar >= 0
+      ? norm.slice(0, starStar).replace(/\/$/, "")
+      : norm.slice(0, norm.indexOf("*")).replace(/\/$/, "");
   // Extension suffix including its dot: "*.ts" -> ".ts". A pattern with no
   // "*.ext" segment (bare "*", "**") matches every text file.
   const dotStar = norm.lastIndexOf("*.");
@@ -250,7 +342,8 @@ export function globProjectFiles(cwd: string, pattern: string): string[] {
     for (const e of entries) {
       const abs = path.join(dir, e.name);
       if (e.isDirectory()) {
-        if (recursive && e.name !== "node_modules" && e.name !== ".git") walk(abs);
+        if (recursive && e.name !== "node_modules" && e.name !== ".git")
+          walk(abs);
       } else if (
         e.isFile() &&
         (extSuffix === null || abs.endsWith(extSuffix)) &&
@@ -280,14 +373,21 @@ function readDirFiles(dir: string): string[] {
       if (e.name === "node_modules" || e.name === ".git") continue;
       const abs = path.join(current, e.name);
       if (e.isDirectory()) walk(abs);
-      else if (e.isFile() && !BINARY_EXTENSIONS.has(path.extname(e.name).toLowerCase())) out.push(abs);
+      else if (
+        e.isFile() &&
+        !BINARY_EXTENSIONS.has(path.extname(e.name).toLowerCase())
+      )
+        out.push(abs);
     }
   };
   walk(dir);
   return out.sort();
 }
 
-export function interpolate(template: string, vars: Record<string, string>): string {
+export function interpolate(
+  template: string,
+  vars: Record<string, string>,
+): string {
   return template.replace(/\{\{(\w+)\}\}/g, (match, key) => {
     if (Object.prototype.hasOwnProperty.call(vars, key)) return vars[key];
     return match;
@@ -297,7 +397,9 @@ export function interpolate(template: string, vars: Record<string, string>): str
 const active = new Map<string, string>(); // workflowId -> runId
 const cancelled = new Set<string>(); // runIds
 
-export function getActiveRun(workflowId: string): string | null { return active.get(workflowId) ?? null; }
+export function getActiveRun(workflowId: string): string | null {
+  return active.get(workflowId) ?? null;
+}
 
 /** Node id awaiting approval in this workflow's active run, if any (test + UI seam). */
 export function getRunPause(workflowId: string): string | null {
@@ -318,12 +420,20 @@ export async function cancelRun(runId: string): Promise<void> {
   cancelled.add(runId);
 }
 
-export async function approveStep(runId: string, nodeId: string, note?: string): Promise<void> {
+export async function approveStep(
+  runId: string,
+  nodeId: string,
+  note?: string,
+): Promise<void> {
   if (!getWorkflowRun(runId)) throw new WorkflowRunError(404, "Run not found.");
   resolveApproval(runId, nodeId, true, note);
 }
 
-export async function denyStep(runId: string, nodeId: string, note?: string): Promise<void> {
+export async function denyStep(
+  runId: string,
+  nodeId: string,
+  note?: string,
+): Promise<void> {
   if (!getWorkflowRun(runId)) throw new WorkflowRunError(404, "Run not found.");
   resolveApproval(runId, nodeId, false, note);
 }
@@ -336,12 +446,18 @@ export function recoverInterruptedRuns(): number {
   return markInterruptedRuns();
 }
 
-function loadWorkflowGraph(workflowId: string): { nodes: GraphNode[]; edges: GraphEdge[] } {
-  const row = getDb().prepare("SELECT * FROM workflows WHERE id = ?").get(workflowId) as
-    | { nodes: string; edges: string }
-    | undefined;
+function loadWorkflowGraph(workflowId: string): {
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+} {
+  const row = getDb()
+    .prepare("SELECT * FROM workflows WHERE id = ?")
+    .get(workflowId) as { nodes: string; edges: string } | undefined;
   if (!row) throw new WorkflowRunError(404, "Workflow not found.");
-  return { nodes: JSON.parse(row.nodes || "[]"), edges: JSON.parse(row.edges || "[]") };
+  return {
+    nodes: JSON.parse(row.nodes || "[]"),
+    edges: JSON.parse(row.edges || "[]"),
+  };
 }
 
 export interface StartRunInput {
@@ -366,9 +482,15 @@ interface LaunchedRun {
  * Synchronous prefix: 409 check, row creation, registry claim. Fully sync
  * so two rapid starts cannot both slip past the one-active-run guard.
  */
-function beginRun(input: StartRunInput, partial?: Partial<WorkflowExecDeps>): LaunchedRun {
+function beginRun(
+  input: StartRunInput,
+  partial?: Partial<WorkflowExecDeps>,
+): LaunchedRun {
   if (active.has(input.workflowId)) {
-    throw new WorkflowRunError(409, "A run is already active for this workflow.");
+    throw new WorkflowRunError(
+      409,
+      "A run is already active for this workflow.",
+    );
   }
   const graph = input.graph ?? loadWorkflowGraph(input.workflowId);
   const deps: WorkflowExecDeps = { ...defaultDeps(), ...partial };
@@ -393,10 +515,25 @@ async function driveRun(
   let ok = false;
   try {
     const vars: Record<string, string> = { input: input.input ?? "" };
-    const ctx: RunCtx = { depth: input.depth ?? 0, chain: [...(input.chain ?? []), input.workflowId] };
-    const output = await runChain(graph, triggerNode(graph), run, vars, deps, ctx);
-    if (cancelled.has(run.id)) throw new WorkflowRunError(499, "Run cancelled.");
-    updateWorkflowRun(run.id, { status: "success", output, finishedAt: Date.now() });
+    const ctx: RunCtx = {
+      depth: input.depth ?? 0,
+      chain: [...(input.chain ?? []), input.workflowId],
+    };
+    const output = await runChain(
+      graph,
+      triggerNode(graph),
+      run,
+      vars,
+      deps,
+      ctx,
+    );
+    if (cancelled.has(run.id))
+      throw new WorkflowRunError(499, "Run cancelled.");
+    updateWorkflowRun(run.id, {
+      status: "success",
+      output,
+      finishedAt: Date.now(),
+    });
     emit(run, null, "finished", { status: "success" });
     ok = true;
     return { runId: run.id };
@@ -410,7 +547,8 @@ async function driveRun(
     emit(run, null, "finished", { status: failed ? "cancelled" : "failed" });
     throw err;
   } finally {
-    if (active.get(input.workflowId) === run.id) active.delete(input.workflowId);
+    if (active.get(input.workflowId) === run.id)
+      active.delete(input.workflowId);
     cancelled.delete(run.id);
     onSettled?.(ok);
   }
@@ -494,7 +632,11 @@ function str(data: Record<string, unknown>, key: string): string {
   return typeof v === "string" ? v : "";
 }
 
-function num(data: Record<string, unknown>, key: string, fallback: number): number {
+function num(
+  data: Record<string, unknown>,
+  key: string,
+  fallback: number,
+): number {
   const v = data[key];
   return typeof v === "number" && Number.isFinite(v) ? v : fallback;
 }
@@ -519,7 +661,16 @@ async function runChain(
   deps: WorkflowExecDeps,
   ctx: RunCtx,
 ): Promise<string> {
-  const res = await runFrom(graph, startId, run, vars, deps, ctx, new Set<string>(), new Set<string>());
+  const res = await runFrom(
+    graph,
+    startId,
+    run,
+    vars,
+    deps,
+    ctx,
+    new Set<string>(),
+    new Set<string>(),
+  );
   return res.output;
 }
 
@@ -539,17 +690,25 @@ async function runFrom(
 ): Promise<ChainResult> {
   let currentId: string | null = startId;
   while (currentId) {
-    if (cancelled.has(run.id)) throw new WorkflowRunError(499, "Run cancelled.");
+    if (cancelled.has(run.id))
+      throw new WorkflowRunError(499, "Run cancelled.");
     if (visited.has(currentId)) {
-      throw new Error(`Cycle detected at "${currentId}" — the graph must not loop back on itself.`);
+      throw new Error(
+        `Cycle detected at "${currentId}" — the graph must not loop back on itself.`,
+      );
     }
     visited.add(currentId);
     const node = graph.nodes.find((n) => n.id === currentId);
     if (!node) throw new Error(`Node ${currentId} not found`);
-    if (stopAt.has(node.id)) return { output: vars.lastOutput ?? "", stoppedAt: node.id };
+    if (stopAt.has(node.id))
+      return { output: vars.lastOutput ?? "", stoppedAt: node.id };
     const cwd = deps.resolveProjectDir(run.project_id);
 
-    const step = recordWorkflowStep({ runId: run.id, nodeId: node.id, nodeType: node.type });
+    const step = recordWorkflowStep({
+      runId: run.id,
+      nodeId: node.id,
+      nodeType: node.type,
+    });
     emit(run, step, "step", { status: "running" });
     try {
       if (node.type === "gate") {
@@ -557,14 +716,30 @@ async function runFrom(
         continue;
       }
       if (node.type === "parallel") {
-        currentId = await runParallel(graph, node, run, vars, deps, ctx, visited);
-        updateWorkflowStep(step.id, { status: "success", output: "", finishedAt: Date.now() });
+        currentId = await runParallel(
+          graph,
+          node,
+          run,
+          vars,
+          deps,
+          ctx,
+          visited,
+        );
+        updateWorkflowStep(step.id, {
+          status: "success",
+          output: "",
+          finishedAt: Date.now(),
+        });
         emit(run, step, "step", { status: "success" });
         continue;
       }
       if (node.type === "loop") {
         currentId = await runLoop(graph, node, run, vars, deps, ctx, visited);
-        updateWorkflowStep(step.id, { status: "success", output: "", finishedAt: Date.now() });
+        updateWorkflowStep(step.id, {
+          status: "success",
+          output: "",
+          finishedAt: Date.now(),
+        });
         emit(run, step, "step", { status: "success" });
         continue;
       }
@@ -572,7 +747,11 @@ async function runFrom(
         const output = await runSubflow(node, run, vars, deps, ctx);
         vars[node.id] = output;
         vars.lastOutput = output;
-        updateWorkflowStep(step.id, { status: "success", output, finishedAt: Date.now() });
+        updateWorkflowStep(step.id, {
+          status: "success",
+          output,
+          finishedAt: Date.now(),
+        });
         emit(run, step, "step", { status: "success" });
         currentId = nextLinear(graph, currentId);
         continue;
@@ -583,7 +762,11 @@ async function runFrom(
         updateWorkflowRun(run.id, { status: "waiting_approval" });
         emit(run, step, "step", { status: "waiting_approval" });
         emit(run, step, "approval", { instructions });
-        const decision = await deps.requestApproval(run.id, node.id, instructions);
+        const decision = await deps.requestApproval(
+          run.id,
+          node.id,
+          instructions,
+        );
         updateWorkflowRun(run.id, { status: "running" });
         if (!decision.approved) {
           throw new Error(
@@ -595,7 +778,11 @@ async function runFrom(
         const out = `approved${decision.note ? `: ${decision.note}` : ""}`;
         vars[node.id] = out;
         vars.lastOutput = out;
-        updateWorkflowStep(step.id, { status: "success", output: out, finishedAt: Date.now() });
+        updateWorkflowStep(step.id, {
+          status: "success",
+          output: out,
+          finishedAt: Date.now(),
+        });
         emit(run, step, "step", { status: "success" });
         currentId = nextLinear(graph, currentId);
         continue;
@@ -604,13 +791,21 @@ async function runFrom(
       vars[node.id] = output;
       vars.lastOutput = output;
       const done = node.type === "note" ? "skipped" : "success";
-      updateWorkflowStep(step.id, { status: done, output, finishedAt: Date.now() });
+      updateWorkflowStep(step.id, {
+        status: done,
+        output,
+        finishedAt: Date.now(),
+      });
       emit(run, step, "step", { status: done });
       currentId = nextLinear(graph, currentId);
     } catch (err) {
       if (!(err instanceof WorkflowRunError && err.status === 499)) {
         const message = err instanceof Error ? err.message : String(err);
-        updateWorkflowStep(step.id, { status: "failed", error: message, finishedAt: Date.now() });
+        updateWorkflowStep(step.id, {
+          status: "failed",
+          error: message,
+          finishedAt: Date.now(),
+        });
         emit(run, step, "step", { status: "failed", error: message });
       }
       throw err;
@@ -633,12 +828,21 @@ async function runGate(
   try {
     ok = Boolean(evalExpression(cond, vars));
   } catch (err) {
-    throw new Error(`"${nodeLabel(node)}" condition failed: ${err instanceof Error ? err.message : String(err)}`);
+    throw new Error(
+      `"${nodeLabel(node)}" condition failed: ${err instanceof Error ? err.message : String(err)}`,
+    );
   }
   const want = ok ? "true" : "false";
-  const edge = graph.edges.find((e) => e.source === node.id && e.sourceHandle === want);
-  if (!edge) throw new Error(`"${nodeLabel(node)}" has no ${want} branch connected.`);
-  updateWorkflowStep(step.id, { status: "success", output: want, finishedAt: Date.now() });
+  const edge = graph.edges.find(
+    (e) => e.source === node.id && e.sourceHandle === want,
+  );
+  if (!edge)
+    throw new Error(`"${nodeLabel(node)}" has no ${want} branch connected.`);
+  updateWorkflowStep(step.id, {
+    status: "success",
+    output: want,
+    finishedAt: Date.now(),
+  });
   return edge.target;
 }
 
@@ -652,21 +856,53 @@ async function runParallel(
   visited: Set<string>,
 ): Promise<string | null> {
   const targets = outgoing(graph, node.id).map((e) => e.target);
-  if (targets.length === 0) throw new Error(`"${nodeLabel(node)}" has no branches.`);
-  const joins = new Set(graph.nodes.filter((n) => n.type === "join").map((n) => n.id));
-  type Settled = { target: string; vars: Record<string, string>; output: string; stoppedAt: string | null; error: unknown };
+  if (targets.length === 0)
+    throw new Error(`"${nodeLabel(node)}" has no branches.`);
+  const joins = new Set(
+    graph.nodes.filter((n) => n.type === "join").map((n) => n.id),
+  );
+  type Settled = {
+    target: string;
+    vars: Record<string, string>;
+    output: string;
+    stoppedAt: string | null;
+    error: unknown;
+  };
   const runs = targets.map((t) => {
     const bvars = { ...vars };
-    return runFrom(graph, t, run, bvars, deps, ctx, new Set(visited), joins).then(
-      (r): Settled => ({ target: t, vars: bvars, output: r.output, stoppedAt: r.stoppedAt, error: null }),
-      (err): Settled => ({ target: t, vars: bvars, output: "", stoppedAt: null, error: err }),
+    return runFrom(
+      graph,
+      t,
+      run,
+      bvars,
+      deps,
+      ctx,
+      new Set(visited),
+      joins,
+    ).then(
+      (r): Settled => ({
+        target: t,
+        vars: bvars,
+        output: r.output,
+        stoppedAt: r.stoppedAt,
+        error: null,
+      }),
+      (err): Settled => ({
+        target: t,
+        vars: bvars,
+        output: "",
+        stoppedAt: null,
+        error: err,
+      }),
     );
   });
   // waitPolicy any/first continues on the first branch; the rest still
   // complete detached (their steps are already recorded by their chains).
   // all barriers on every branch. Either way vars merge deterministically
   // in edge order once each branch lands.
-  const waitAll = str(node.data, "waitPolicy") !== "any" && str(node.data, "waitPolicy") !== "first";
+  const waitAll =
+    str(node.data, "waitPolicy") !== "any" &&
+    str(node.data, "waitPolicy") !== "first";
   const merge = (s: Settled) => {
     Object.assign(vars, s.vars);
     if (s.output) vars.lastOutput = s.output;
@@ -678,7 +914,10 @@ async function runParallel(
     const winner = await Promise.race(runs);
     if (winner.error) throw winner.error;
     merge(winner);
-    for (const r of runs) void r.then((s) => { if (s !== winner && !s.error) merge(s); });
+    for (const r of runs)
+      void r.then((s) => {
+        if (s !== winner && !s.error) merge(s);
+      });
     settled = [winner];
   }
   const failed = settled.find((s) => s.error);
@@ -691,9 +930,17 @@ async function runParallel(
   }
   if (!joinId) return null;
   const join = graph.nodes.find((n) => n.id === joinId)!;
-  const joinStep = recordWorkflowStep({ runId: run.id, nodeId: join.id, nodeType: join.type });
+  const joinStep = recordWorkflowStep({
+    runId: run.id,
+    nodeId: join.id,
+    nodeType: join.type,
+  });
   emit(run, joinStep, "step", { status: "running" });
-  updateWorkflowStep(joinStep.id, { status: "success", output: "", finishedAt: Date.now() });
+  updateWorkflowStep(joinStep.id, {
+    status: "success",
+    output: "",
+    finishedAt: Date.now(),
+  });
   emit(run, joinStep, "step", { status: "success" });
   const next = outgoing(graph, joinId);
   return next[0]?.target ?? null;
@@ -716,21 +963,40 @@ async function runLoop(
     try {
       parsed = JSON.parse(trimmed);
     } catch {
-      throw new Error(`"${nodeLabel(node)}" items is not a JSON array or line list.`);
+      throw new Error(
+        `"${nodeLabel(node)}" items is not a JSON array or line list.`,
+      );
     }
-    if (!Array.isArray(parsed)) throw new Error(`"${nodeLabel(node)}" items is not a JSON array or line list.`);
+    if (!Array.isArray(parsed))
+      throw new Error(
+        `"${nodeLabel(node)}" items is not a JSON array or line list.`,
+      );
     items = parsed.map((x) => String(x));
   } else {
-    items = trimmed.split("\n").map((s) => s.trim()).filter(Boolean);
+    items = trimmed
+      .split("\n")
+      .map((s) => s.trim())
+      .filter(Boolean);
   }
   const outs = outgoing(graph, node.id);
-  if (outs.length === 0) throw new Error(`"${nodeLabel(node)}" needs a step to repeat.`);
+  if (outs.length === 0)
+    throw new Error(`"${nodeLabel(node)}" needs a step to repeat.`);
   const cap = Math.max(1, num(node.data, "maxIterations", 10));
   for (const [i, item] of items.slice(0, cap).entries()) {
-    if (cancelled.has(run.id)) throw new WorkflowRunError(499, "Run cancelled.");
+    if (cancelled.has(run.id))
+      throw new WorkflowRunError(499, "Run cancelled.");
     vars.item = item;
     vars.itemIndex = String(i);
-    await runFrom(graph, outs[0].target, run, vars, deps, ctx, new Set(visited), new Set<string>());
+    await runFrom(
+      graph,
+      outs[0].target,
+      run,
+      vars,
+      deps,
+      ctx,
+      new Set(visited),
+      new Set<string>(),
+    );
   }
   delete vars.item;
   delete vars.itemIndex;
@@ -748,14 +1014,18 @@ async function runSubflow(
   const name = str(node.data, "workflowName").trim();
   if (!name) throw new Error(`"${nodeLabel(node)}" needs a workflow name.`);
   if (ctx.depth >= 3) throw new Error("Sub-workflows nest at most 3 deep.");
-  const row = getDb().prepare("SELECT * FROM workflows WHERE name = ?").get(name) as
-    | { id: string; nodes: string; edges: string }
-    | undefined;
+  const row = getDb()
+    .prepare("SELECT * FROM workflows WHERE name = ?")
+    .get(name) as { id: string; nodes: string; edges: string } | undefined;
   if (!row) throw new Error(`Sub-workflow "${name}" not found.`);
-  if (ctx.chain.includes(row.id)) throw new Error(`Sub-workflow cycle at "${name}".`);
+  if (ctx.chain.includes(row.id))
+    throw new Error(`Sub-workflow cycle at "${name}".`);
   let sub: { nodes: GraphNode[]; edges: GraphEdge[] };
   try {
-    sub = { nodes: JSON.parse(row.nodes || "[]"), edges: JSON.parse(row.edges || "[]") };
+    sub = {
+      nodes: JSON.parse(row.nodes || "[]"),
+      edges: JSON.parse(row.edges || "[]"),
+    };
   } catch {
     throw new Error(`Sub-workflow "${name}" has unreadable data.`);
   }
@@ -800,7 +1070,8 @@ async function executeNode(
           : node.type === "llmCall"
             ? `Do not modify any files; answer directly.\n\n${interpolate(str(node.data, "prompt"), vars)}`
             : interpolate(str(node.data, "prompt"), vars);
-      if (!prompt.trim()) throw new Error(`"${nodeLabel(node)}" has no prompt.`);
+      if (!prompt.trim())
+        throw new Error(`"${nodeLabel(node)}" has no prompt.`);
       const result = await deps.runAgentTask({
         prompt,
         harness: str(node.data, "harness"),
@@ -813,15 +1084,21 @@ async function executeNode(
     case "tool": {
       const toolKind = str(node.data, "toolKind") || "shell";
       if (toolKind !== "shell" && toolKind !== "git") {
-        throw new WorkflowRunError(422, `Node kind "tool/${toolKind}" is not executable yet.`);
+        throw new WorkflowRunError(
+          422,
+          `Node kind "tool/${toolKind}" is not executable yet.`,
+        );
       }
       const command = interpolate(str(node.data, "command"), vars);
-      if (!command.trim()) throw new Error(`"${nodeLabel(node)}" needs a command.`);
+      if (!command.trim())
+        throw new Error(`"${nodeLabel(node)}" needs a command.`);
       if (matchesDestructive(command, deps.destructivePatterns)) {
         updateWorkflowStep(step.id, { status: "waiting_approval" });
         updateWorkflowRun(run.id, { status: "waiting_approval" });
         emit(run, step, "step", { status: "waiting_approval" });
-        emit(run, step, "approval", { instructions: `Run this destructive command? ${command}` });
+        emit(run, step, "approval", {
+          instructions: `Run this destructive command? ${command}`,
+        });
         const decision = await deps.requestApproval(run.id, node.id, command);
         updateWorkflowRun(run.id, { status: "running" });
         if (!decision.approved) {
@@ -834,19 +1111,23 @@ async function executeNode(
         updateWorkflowStep(step.id, { status: "running" });
       }
       const res = deps.execCommand(command, cwd);
-      if (!res.ok) throw new Error(`"${nodeLabel(node)}" failed: ${res.output}`);
+      if (!res.ok)
+        throw new Error(`"${nodeLabel(node)}" failed: ${res.output}`);
       return res.output;
     }
     case "fileRead": {
       const pattern = str(node.data, "pattern").trim();
-      if (!pattern) throw new Error(`"${nodeLabel(node)}" needs a file pattern.`);
+      if (!pattern)
+        throw new Error(`"${nodeLabel(node)}" needs a file pattern.`);
       const files = await deps.globFiles(cwd, pattern);
       if (files.length === 0) {
         throw new Error(
           `"${nodeLabel(node)}" matched no files for "${pattern}" in ${cwd}. Check the path, or point it at a folder.`,
         );
       }
-      const contents = await Promise.all(files.map((f) => deps.readFile(cwd, f)));
+      const contents = await Promise.all(
+        files.map((f) => deps.readFile(cwd, f)),
+      );
       let content = contents.join("\n---\n");
       if (content.length > MAX_READ_BYTES) {
         content =
@@ -878,7 +1159,8 @@ async function executeNode(
     }
     case "promptTemplate": {
       const template = str(node.data, "template");
-      if (!template.trim()) throw new Error(`"${nodeLabel(node)}" needs a template.`);
+      if (!template.trim())
+        throw new Error(`"${nodeLabel(node)}" needs a template.`);
       return renderTemplate(template, vars);
     }
     case "structuredOutput": {
@@ -887,7 +1169,9 @@ async function executeNode(
       try {
         parsed = JSON.parse(prev);
       } catch {
-        throw new Error(`"${nodeLabel(node)}" needs JSON from the previous step.`);
+        throw new Error(
+          `"${nodeLabel(node)}" needs JSON from the previous step.`,
+        );
       }
       const schemaText = str(node.data, "schema").trim();
       if (schemaText) {
@@ -898,26 +1182,38 @@ async function executeNode(
           throw new Error(`"${nodeLabel(node)}" schema is not valid JSON.`);
         }
         const required =
-          typeof schema === "object" && schema !== null && Array.isArray((schema as { required?: unknown }).required)
-            ? (schema as { required: unknown[] }).required.filter((k): k is string => typeof k === "string")
+          typeof schema === "object" &&
+          schema !== null &&
+          Array.isArray((schema as { required?: unknown }).required)
+            ? (schema as { required: unknown[] }).required.filter(
+                (k): k is string => typeof k === "string",
+              )
             : [];
         const missing = required.filter(
-          (k) => typeof parsed !== "object" || parsed === null || !(k in (parsed as Record<string, unknown>)),
+          (k) =>
+            typeof parsed !== "object" ||
+            parsed === null ||
+            !(k in (parsed as Record<string, unknown>)),
         );
         if (missing.length > 0) {
-          throw new Error(`"${nodeLabel(node)}" missing required key(s): ${missing.join(", ")}.`);
+          throw new Error(
+            `"${nodeLabel(node)}" missing required key(s): ${missing.join(", ")}.`,
+          );
         }
       }
       return prev;
     }
     case "transform": {
       const expression = str(node.data, "expression");
-      if (!expression.trim()) throw new Error(`"${nodeLabel(node)}" needs an expression.`);
+      if (!expression.trim())
+        throw new Error(`"${nodeLabel(node)}" needs an expression.`);
       let value: unknown;
       try {
         value = evalExpression(expression, vars);
       } catch (err) {
-        throw new Error(`"${nodeLabel(node)}" expression failed: ${err instanceof Error ? err.message : String(err)}`);
+        throw new Error(
+          `"${nodeLabel(node)}" expression failed: ${err instanceof Error ? err.message : String(err)}`,
+        );
       }
       return value == null ? "" : String(value);
     }
@@ -942,9 +1238,14 @@ async function executeNode(
           `Slack/email notifications are not configured — use a webhook URL as the channel.`,
         );
       }
-      const res = await deps.fetchText(channel, { method: "POST", body: JSON.stringify({ message }) });
+      const res = await deps.fetchText(channel, {
+        method: "POST",
+        body: JSON.stringify({ message }),
+      });
       if (res.status < 200 || res.status >= 300) {
-        throw new Error(`Notify to ${channel} failed with status ${res.status}.`);
+        throw new Error(
+          `Notify to ${channel} failed with status ${res.status}.`,
+        );
       }
       return message;
     }
@@ -953,7 +1254,8 @@ async function executeNode(
       if (!query) throw new Error(`"${nodeLabel(node)}" needs a query.`);
       const max = num(node.data, "maxResults", 5);
       const harness = deps.webHarness();
-      if (!harness) throw new Error("No web-capable harness is installed for web search.");
+      if (!harness)
+        throw new Error("No web-capable harness is installed for web search.");
       const result = await deps.runAgentTask({
         prompt:
           `Search the web for: ${query}. Reply with ONLY JSON, no prose: ` +
@@ -963,23 +1265,33 @@ async function executeNode(
         projectId: run.project_id,
         timeoutMs: 120_000,
       });
-      const parsed = extractJsonObject(result.output) as { results?: unknown } | null;
+      const parsed = extractJsonObject(result.output) as {
+        results?: unknown;
+      } | null;
       const results = Array.isArray(parsed?.results) ? parsed.results : null;
-      if (!results) throw new Error(`"${nodeLabel(node)}" returned no usable results.`);
+      if (!results)
+        throw new Error(`"${nodeLabel(node)}" returned no usable results.`);
       const lines = results.slice(0, Math.max(1, max)).map((r) => {
         const item = (r ?? {}) as Record<string, unknown>;
         const title = typeof item.title === "string" ? item.title : "Untitled";
         const link = typeof item.url === "string" ? ` (${item.url})` : "";
-        const snippet = typeof item.snippet === "string" ? `: ${item.snippet}` : "";
+        const snippet =
+          typeof item.snippet === "string" ? `: ${item.snippet}` : "";
         return `- ${title}${link}${snippet}`;
       });
-      vars[`${node.id}.json`] = JSON.stringify(results.slice(0, Math.max(1, max)));
+      vars[`${node.id}.json`] = JSON.stringify(
+        results.slice(0, Math.max(1, max)),
+      );
       return lines.join("\n");
     }
     case "vectorSearch": {
       const query = interpolate(str(node.data, "query"), vars).trim();
       if (!query) throw new Error(`"${nodeLabel(node)}" needs a query.`);
-      return deps.searchBrain(run.project_id, query, num(node.data, "maxResults", 5));
+      return deps.searchBrain(
+        run.project_id,
+        query,
+        num(node.data, "maxResults", 5),
+      );
     }
     case "jsonParse": {
       const src = interpolate(str(node.data, "source"), vars);
@@ -991,15 +1303,26 @@ async function executeNode(
       }
       const dot = str(node.data, "path").trim();
       if (!dot) return typeof doc === "string" ? doc : JSON.stringify(doc);
-      const val = dot.split(".").reduce<unknown>(
-        (acc, key) => (acc == null ? acc : (acc as Record<string, unknown>)[ /^\d+$/.test(key) ? Number(key) : key ]),
-        doc,
-      );
-      if (val === undefined) throw new Error(`"${nodeLabel(node)}" path "${dot}" not found.`);
+      const val = dot
+        .split(".")
+        .reduce<unknown>(
+          (acc, key) =>
+            acc == null
+              ? acc
+              : (acc as Record<string, unknown>)[
+                  /^\d+$/.test(key) ? Number(key) : key
+                ],
+          doc,
+        );
+      if (val === undefined)
+        throw new Error(`"${nodeLabel(node)}" path "${dot}" not found.`);
       return typeof val === "string" ? val : JSON.stringify(val);
     }
     default:
-      throw new WorkflowRunError(422, `Node kind "${node.type}" is not executable yet.`);
+      throw new WorkflowRunError(
+        422,
+        `Node kind "${node.type}" is not executable yet.`,
+      );
   }
 }
 
@@ -1008,9 +1331,13 @@ function nodeLabel(node: GraphNode): string {
   return typeof label === "string" && label ? label : node.id;
 }
 
-function nextLinear(graph: { edges: GraphEdge[] }, currentId: string): string | null {
+function nextLinear(
+  graph: { edges: GraphEdge[] },
+  currentId: string,
+): string | null {
   const edges = graph.edges.filter((e) => e.source === currentId);
-  if (edges.length > 1) throw new WorkflowRunError(422, "Branches need parallel (Task 3)");
+  if (edges.length > 1)
+    throw new WorkflowRunError(422, "Branches need parallel (Task 3)");
   return edges[0]?.target ?? null;
 }
 
@@ -1019,17 +1346,36 @@ function defaultDeps(): WorkflowExecDeps {
   return {
     // Per-node timeoutMs is advisory: runaway agents are governed by the
     // loop engine's own idle/total timeouts from server config.
-    runAgentTask: async ({ prompt, harness, model, projectId, timeoutMs: _timeoutMs }) => {
+    runAgentTask: async ({
+      prompt,
+      harness,
+      model,
+      projectId,
+      timeoutMs: _timeoutMs,
+    }) => {
       if (!orch) throw new Error("No orchestrator is running.");
-      const task = await orch.createTask(randomUUID(), prompt, harness || undefined, projectId ?? null, { model: model || null });
+      const task = await orch.createTask(
+        randomUUID(),
+        prompt,
+        harness || undefined,
+        projectId ?? null,
+        { model: model || null },
+      );
       const done = await orch.executeTask(task.id);
-      if (done.status !== "completed") throw new Error(done.output || "Agent task failed.");
+      if (done.status !== "completed")
+        throw new Error(done.output || "Agent task failed.");
       return { output: done.output, filesChanged: done.filesChanged ?? [] };
     },
     execCommand: defaultExecCommand,
-    resolveProjectDir: (projectId) => orch?.resolveProjectDir(projectId) ?? process.cwd(),
-    readFile: async (cwd, rel) => fs.promises.readFile(projectPath(cwd, rel), "utf8"),
-    writeFile: async (cwd, rel, content) => { const p = projectPath(cwd, rel); await fs.promises.mkdir(path.dirname(p), { recursive: true }); await fs.promises.writeFile(p, content, "utf8"); },
+    resolveProjectDir: (projectId) =>
+      orch?.resolveProjectDir(projectId) ?? process.cwd(),
+    readFile: async (cwd, rel) =>
+      fs.promises.readFile(projectPath(cwd, rel), "utf8"),
+    writeFile: async (cwd, rel, content) => {
+      const p = projectPath(cwd, rel);
+      await fs.promises.mkdir(path.dirname(p), { recursive: true });
+      await fs.promises.writeFile(p, content, "utf8");
+    },
     globFiles: async (cwd, pattern) => globProjectFiles(cwd, pattern),
     fetchText: async (url, init) => {
       const ctrl = new AbortController();
@@ -1038,7 +1384,9 @@ function defaultDeps(): WorkflowExecDeps {
         const res = await fetch(url, {
           method: init?.method ?? "GET",
           body: init?.body,
-          headers: init?.body ? { "Content-Type": "application/json" } : undefined,
+          headers: init?.body
+            ? { "Content-Type": "application/json" }
+            : undefined,
           signal: ctrl.signal,
         });
         return { status: res.status, text: (await res.text()).slice(0, 20000) };
@@ -1047,18 +1395,26 @@ function defaultDeps(): WorkflowExecDeps {
       }
     },
     searchBrain: async (projectId, query, maxResults) => {
-      const brain = Orchestrator.getActive()?.brainForProject(projectId ?? null);
+      const brain = Orchestrator.getActive()?.brainForProject(
+        projectId ?? null,
+      );
       if (!brain) return "";
       const ctx = { taskId: "workflow-search", prompt: query } as Parameters<
         typeof brain.getPreferences
       >[0];
       const recs = [...brain.getPreferences(ctx), ...brain.getLessons(ctx)];
-      const terms = query.toLowerCase().split(/[^a-z0-9]+/).filter((t) => t.length > 2);
+      const terms = query
+        .toLowerCase()
+        .split(/[^a-z0-9]+/)
+        .filter((t) => t.length > 2);
       if (terms.length === 0) return "";
       return recs
         .map((r) => {
           const hay = `${r.title} ${r.body} ${r.tags.join(" ")}`.toLowerCase();
-          const score = terms.reduce((s, t) => s + (hay.includes(t) ? 1 : 0), 0);
+          const score = terms.reduce(
+            (s, t) => s + (hay.includes(t) ? 1 : 0),
+            0,
+          );
           return { r, score };
         })
         .filter((x) => x.score > 0)
@@ -1069,7 +1425,11 @@ function defaultDeps(): WorkflowExecDeps {
     },
     webHarness: () => {
       const names = Orchestrator.getActive()?.getHarnessNames() ?? [];
-      return ["opencode", "claude-code", "codex", "pi", "gemini"].find((h) => names.includes(h)) ?? null;
+      return (
+        ["opencode", "claude-code", "codex", "pi", "gemini"].find((h) =>
+          names.includes(h),
+        ) ?? null
+      );
     },
     destructivePatterns: destructivePatternsFromConfig(),
     requestApproval,

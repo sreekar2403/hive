@@ -240,7 +240,8 @@ export function SchedulePage() {
                     </p>
                     {s.workflow_id ? (
                       <p className="text-[11px] text-accent mt-1">
-                        Workflow: {workflowNames.get(s.workflow_id) ?? s.workflow_id}
+                        Workflow:{" "}
+                        {workflowNames.get(s.workflow_id) ?? s.workflow_id}
                       </p>
                     ) : null}
                     {s.nextRuns.length > 0 && s.status === "active" ? (
@@ -566,7 +567,10 @@ function ScheduleForm({
             />
           )}
         </Field>
-        <Field label="Workflow" hint="Runs this workflow on schedule. Empty runs nothing new.">
+        <Field
+          label="Workflow"
+          hint="Runs this workflow on schedule. Empty runs nothing new."
+        >
           {(id) => (
             <Select
               id={id}

@@ -1,10 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import {
-  CheckCircle2,
-  XCircle,
-  RefreshCw,
-  ChevronDown,
-} from "lucide-react";
+import { CheckCircle2, XCircle, RefreshCw, ChevronDown } from "lucide-react";
 import { API } from "../../lib/api";
 import { Badge, Button, Card, CardHeader } from "../../components/ui";
 import { cn } from "../../lib/cn";
@@ -145,9 +140,7 @@ export function SoulSuggestions({
             variant="ghost"
             onClick={() => setOpen((o) => !o)}
             aria-expanded={open}
-            aria-label={
-              open ? "Collapse suggestions" : "Expand suggestions"
-            }
+            aria-label={open ? "Collapse suggestions" : "Expand suggestions"}
           >
             {suggestions.pending.length > 0
               ? `${suggestions.pending.length} pending`
@@ -177,9 +170,7 @@ export function SoulSuggestions({
                   aria-label="Refresh suggestions"
                 >
                   <RefreshCw
-                    className={
-                      loading ? "size-3.5 animate-spin" : "size-3.5"
-                    }
+                    className={loading ? "size-3.5 animate-spin" : "size-3.5"}
                   />
                   Refresh
                 </Button>
@@ -210,9 +201,7 @@ export function SoulSuggestions({
                     aria-label="Refresh suggestions"
                   >
                     <RefreshCw
-                      className={
-                        loading ? "size-3.5 animate-spin" : "size-3.5"
-                      }
+                      className={loading ? "size-3.5 animate-spin" : "size-3.5"}
                     />
                     Refresh
                   </Button>

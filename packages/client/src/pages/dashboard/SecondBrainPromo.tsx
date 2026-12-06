@@ -13,16 +13,13 @@ export function SecondBrainPromo({
 }) {
   return (
     <Card className="relative overflow-hidden">
-      <CardHeader
-        eyebrow="Second Brain"
-        title="Hive can learn how you work"
-      />
+      <CardHeader eyebrow="Second Brain" title="Hive can learn how you work" />
       <div className="relative p-4">
         <div className="relative z-10 max-w-[46ch]">
           <p className="text-[13px] text-muted leading-relaxed">
             Once enabled, Hive keeps notes on your preferences, habits and
-            corrections — so every run starts from what the last one taught
-            it, not from scratch.
+            corrections — so every run starts from what the last one taught it,
+            not from scratch.
           </p>
           <div className="mt-4">
             {enabled === null ? (

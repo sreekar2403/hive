@@ -16,7 +16,10 @@ import { randomUUID } from "node:crypto";
 
 let base = "";
 
-async function api(path: string, init?: RequestInit): Promise<{ status: number; body: any }> {
+async function api(
+  path: string,
+  init?: RequestInit,
+): Promise<{ status: number; body: any }> {
   const res = await fetch(`${base}${path}`, {
     ...init,
     headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
@@ -26,16 +29,36 @@ async function api(path: string, init?: RequestInit): Promise<{ status: number; 
 
 const APPROVAL_GRAPH = {
   nodes: [
-    { id: "n1", type: "trigger", position: { x: 0, y: 0 }, data: { label: "T", triggerKind: "manual" } },
-    { id: "n2", type: "approval", position: { x: 280, y: 0 }, data: { label: "G", approver: "", instructions: "check" } },
+    {
+      id: "n1",
+      type: "trigger",
+      position: { x: 0, y: 0 },
+      data: { label: "T", triggerKind: "manual" },
+    },
+    {
+      id: "n2",
+      type: "approval",
+      position: { x: 280, y: 0 },
+      data: { label: "G", approver: "", instructions: "check" },
+    },
   ],
   edges: [{ id: "e1", source: "n1", target: "n2" }],
 };
 
 const NOTE_GRAPH = {
   nodes: [
-    { id: "n1", type: "trigger", position: { x: 0, y: 0 }, data: { label: "T", triggerKind: "manual" } },
-    { id: "n2", type: "note", position: { x: 280, y: 0 }, data: { label: "N", text: "hi" } },
+    {
+      id: "n1",
+      type: "trigger",
+      position: { x: 0, y: 0 },
+      data: { label: "T", triggerKind: "manual" },
+    },
+    {
+      id: "n2",
+      type: "note",
+      position: { x: 280, y: 0 },
+      data: { label: "N", text: "hi" },
+    },
   ],
   edges: [{ id: "e1", source: "n1", target: "n2" }],
 };
@@ -56,7 +79,9 @@ beforeAll(async () => {
 
 afterAll(async () => {
   // Drop keep-alive sockets first or close() waits for them to idle out.
-  (server as unknown as { closeAllConnections?: () => void }).closeAllConnections?.();
+  (
+    server as unknown as { closeAllConnections?: () => void }
+  ).closeAllConnections?.();
   await new Promise<void>((resolve, reject) => {
     server!.close((err: unknown) => (err ? reject(err) : resolve()));
   });
@@ -64,7 +89,10 @@ afterAll(async () => {
 
 describe("workflow run API", () => {
   it("404s a run for an unknown workflow", async () => {
-    const { status, body } = await api("/workflows/nope/run", { method: "POST", body: "{}" });
+    const { status, body } = await api("/workflows/nope/run", {
+      method: "POST",
+      body: "{}",
+    });
     expect(status).toBe(404);
     expect(body.error).toMatch(/not found/i);
   });
@@ -72,12 +100,19 @@ describe("workflow run API", () => {
   it("runs trigger+approval to success through approve", async () => {
     const created = await api("/workflows", {
       method: "POST",
-      body: JSON.stringify({ name: "run-me", nodes: APPROVAL_GRAPH.nodes, edges: APPROVAL_GRAPH.edges }),
+      body: JSON.stringify({
+        name: "run-me",
+        nodes: APPROVAL_GRAPH.nodes,
+        edges: APPROVAL_GRAPH.edges,
+      }),
     });
     expect(created.status).toBe(201);
     const id = created.body.id as string;
 
-    const started = await api(`/workflows/${id}/run`, { method: "POST", body: "{}" });
+    const started = await api(`/workflows/${id}/run`, {
+      method: "POST",
+      body: "{}",
+    });
     expect(started.status).toBe(202);
     const runId = started.body.run.id as string;
 
@@ -110,7 +145,9 @@ describe("workflow run API", () => {
 
 describe("schedule preview + firing", () => {
   it("previews cron runs and rejects bad expressions", async () => {
-    const ok = await api("/schedules/preview?cron=" + encodeURIComponent("0 9 * * 1-5"));
+    const ok = await api(
+      "/schedules/preview?cron=" + encodeURIComponent("0 9 * * 1-5"),
+    );
     expect(ok.status).toBe(200);
     expect(ok.body.nextRuns).toHaveLength(5);
     expect(typeof ok.body.cronSummary).toBe("string");
@@ -121,7 +158,11 @@ describe("schedule preview + firing", () => {
   it("fireSchedule runs a bound workflow for real", async () => {
     const created = await api("/workflows", {
       method: "POST",
-      body: JSON.stringify({ name: "scheduled", nodes: NOTE_GRAPH.nodes, edges: NOTE_GRAPH.edges }),
+      body: JSON.stringify({
+        name: "scheduled",
+        nodes: NOTE_GRAPH.nodes,
+        edges: NOTE_GRAPH.edges,
+      }),
     });
     const schedule = createSchedule({
       name: "every minute",
@@ -142,8 +183,20 @@ describe("schedule preview + firing", () => {
       body: JSON.stringify({
         name: "destructive-scheduled",
         nodes: [
-          { id: "n1", type: "trigger", data: { label: "T", triggerKind: "schedule" } },
-          { id: "n2", type: "tool", data: { label: "C", toolKind: "shell", command: "rm -rf build-dir" } },
+          {
+            id: "n1",
+            type: "trigger",
+            data: { label: "T", triggerKind: "schedule" },
+          },
+          {
+            id: "n2",
+            type: "tool",
+            data: {
+              label: "C",
+              toolKind: "shell",
+              command: "rm -rf build-dir",
+            },
+          },
         ],
         edges: [{ id: "e1", source: "n1", target: "n2" }],
       }),
@@ -207,10 +260,14 @@ describe("workflow projectId persistence", () => {
     expect(created.body.project_id).toBe(projectId);
 
     const list = await api(`/workflows?projectId=${projectId}`);
-    expect(list.body.workflows.map((w: any) => w.id)).toContain(created.body.id);
+    expect(list.body.workflows.map((w: any) => w.id)).toContain(
+      created.body.id,
+    );
 
     const otherList = await api("/workflows?projectId=no-such-project");
-    expect(otherList.body.workflows.map((w: any) => w.id)).not.toContain(created.body.id);
+    expect(otherList.body.workflows.map((w: any) => w.id)).not.toContain(
+      created.body.id,
+    );
 
     const updated = await api(`/workflows/${created.body.id}`, {
       method: "PUT",
@@ -220,7 +277,9 @@ describe("workflow projectId persistence", () => {
     expect(updated.body.project_id).toBeNull();
 
     const afterClear = await api(`/workflows?projectId=${projectId}`);
-    expect(afterClear.body.workflows.map((w: any) => w.id)).not.toContain(created.body.id);
+    expect(afterClear.body.workflows.map((w: any) => w.id)).not.toContain(
+      created.body.id,
+    );
   });
 
   it("rejects an unknown projectId on create and update", async () => {

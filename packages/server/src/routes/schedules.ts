@@ -69,9 +69,14 @@ router.get("/preview", (req: Request, res: Response) => {
   if (!cron.trim()) return res.status(400).json({ error: "cron is required." });
   const validation = validateCronExpression(cron);
   if (!validation.valid) {
-    return res.status(400).json({ error: validation.error ?? "Invalid cron expression" });
+    return res
+      .status(400)
+      .json({ error: validation.error ?? "Invalid cron expression" });
   }
-  res.json({ nextRuns: getNextRunTimes(cron, 5), cronSummary: describeCronExpression(cron) });
+  res.json({
+    nextRuns: getNextRunTimes(cron, 5),
+    cronSummary: describeCronExpression(cron),
+  });
 });
 
 // GET /api/schedules/:id - Get a single schedule
@@ -85,7 +90,10 @@ router.get("/:id", (req: Request, res: Response) => {
 router.get("/:id/runs", (req: Request, res: Response) => {
   const schedule = getSchedule(req.params.id);
   if (!schedule) return res.status(404).json({ error: "Not found" });
-  const runs = getScheduleRuns(req.params.id, clampInt(req.query.limit, 20, 1, 500));
+  const runs = getScheduleRuns(
+    req.params.id,
+    clampInt(req.query.limit, 20, 1, 500),
+  );
   res.json({ runs });
 });
 

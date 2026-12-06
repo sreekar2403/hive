@@ -64,8 +64,11 @@ export function Dashboard() {
   const [brainEnabled, setBrainEnabled] = useState<boolean | null>(null);
 
   const statsProjectId = scope === "all" ? null : activeProjectId;
-  const { stats, loading: statsLoading, error: statsError } =
-    useActivityStats(statsProjectId, Boolean(activeProject));
+  const {
+    stats,
+    loading: statsLoading,
+    error: statsError,
+  } = useActivityStats(statsProjectId, Boolean(activeProject));
 
   const load = useCallback(async () => {
     // Each panel degrades on its own — one missing endpoint shouldn't
@@ -410,7 +413,10 @@ export function Dashboard() {
                 </li>
               ) : (
                 harnesses.map((h) => (
-                  <li key={h.id} className="flex items-center gap-2.5 px-4 py-2">
+                  <li
+                    key={h.id}
+                    className="flex items-center gap-2.5 px-4 py-2"
+                  >
                     <StatusDot tone={h.available ? "ok" : "danger"} />
                     <span className="min-w-0 flex-1">
                       <span className="block text-[13px] text-ink">{h.id}</span>
@@ -445,9 +451,7 @@ function ScopeButton({
       aria-pressed={active}
       className={cn(
         "px-3 h-7 rounded-[5px] text-[12px] font-medium transition-colors",
-        active
-          ? "bg-surface text-ink shadow-sm"
-          : "text-muted hover:text-ink",
+        active ? "bg-surface text-ink shadow-sm" : "text-muted hover:text-ink",
       )}
     >
       {children}

@@ -16,9 +16,28 @@ import type { WorkflowExecDeps } from "./executor";
 const GRAPH = {
   nodes: [
     { id: "n1", type: "trigger", data: { label: "T", triggerKind: "manual" } },
-    { id: "n2", type: "setVariable", data: { label: "V", name: "topic", value: "llm-observability" } },
-    { id: "n3", type: "agentTask", data: { label: "A", harness: "opencode", model: "", prompt: "Summarize {{topic}}", retries: 0, timeoutSec: 60 } },
-    { id: "n4", type: "fileWrite", data: { label: "W", path: "out.md", content: "{{lastOutput}}" } },
+    {
+      id: "n2",
+      type: "setVariable",
+      data: { label: "V", name: "topic", value: "llm-observability" },
+    },
+    {
+      id: "n3",
+      type: "agentTask",
+      data: {
+        label: "A",
+        harness: "opencode",
+        model: "",
+        prompt: "Summarize {{topic}}",
+        retries: 0,
+        timeoutSec: 60,
+      },
+    },
+    {
+      id: "n4",
+      type: "fileWrite",
+      data: { label: "W", path: "out.md", content: "{{lastOutput}}" },
+    },
     { id: "n5", type: "output", data: { label: "O", resultKey: "" } },
   ],
   edges: [
@@ -68,7 +87,9 @@ function testDeps(): WorkflowExecDeps {
 
 describe("interpolate", () => {
   it("fills known vars and leaves unknown ones", () => {
-    expect(interpolate("hi {{name}} and {{missing}}", { name: "Bo" })).toBe("hi Bo and {{missing}}");
+    expect(interpolate("hi {{name}} and {{missing}}", { name: "Bo" })).toBe(
+      "hi Bo and {{missing}}",
+    );
   });
 });
 
@@ -80,7 +101,13 @@ describe("executor linear walk", () => {
       files.set(rel, content);
     };
     const { runId: linearRunId } = await startWorkflowRun(
-      { workflowId: "w1", trigger: "manual", projectId: "p1", graph: GRAPH, input: "" },
+      {
+        workflowId: "w1",
+        trigger: "manual",
+        projectId: "p1",
+        graph: GRAPH,
+        input: "",
+      },
       deps,
     );
     const { getWorkflowRun } = await import("../db/workflowRuns");
@@ -93,9 +120,18 @@ describe("executor linear walk", () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
     const deps = testDeps();
-    deps.runAgentTask = () => gate.then(() => ({ output: "", filesChanged: [] }));
-    const p1 = startWorkflowRun({ workflowId: "w2", trigger: "manual", graph: GRAPH }, deps);
-    await expect(startWorkflowRun({ workflowId: "w2", trigger: "manual", graph: GRAPH }, deps)).rejects.toMatchObject({ status: 409 });
+    deps.runAgentTask = () =>
+      gate.then(() => ({ output: "", filesChanged: [] }));
+    const p1 = startWorkflowRun(
+      { workflowId: "w2", trigger: "manual", graph: GRAPH },
+      deps,
+    );
+    await expect(
+      startWorkflowRun(
+        { workflowId: "w2", trigger: "manual", graph: GRAPH },
+        deps,
+      ),
+    ).rejects.toMatchObject({ status: 409 });
     const id = getActiveRun("w2")!;
     await cancelRun(id);
     release();
@@ -114,8 +150,16 @@ describe("control flow", () => {
         graph: {
           nodes: [
             { id: "n1", type: "trigger", data: { label: "T" } },
-            { id: "n2", type: "setVariable", data: { label: "V", name: "n", value: "0" } },
-            { id: "n3", type: "gate", data: { label: "G", condition: "Number(n) > 0" } },
+            {
+              id: "n2",
+              type: "setVariable",
+              data: { label: "V", name: "n", value: "0" },
+            },
+            {
+              id: "n3",
+              type: "gate",
+              data: { label: "G", condition: "Number(n) > 0" },
+            },
             { id: "n4", type: "note", data: { label: "Yes", text: "y" } },
             { id: "n5", type: "note", data: { label: "No", text: "n" } },
             { id: "n6", type: "output", data: { label: "O", resultKey: "" } },
@@ -152,8 +196,30 @@ describe("control flow", () => {
           nodes: [
             { id: "n1", type: "trigger", data: { label: "T" } },
             { id: "n2", type: "parallel", data: { label: "P", branches: 2 } },
-            { id: "n3", type: "agentTask", data: { label: "A", harness: "h", model: "", prompt: "one", retries: 0, timeoutSec: 10 } },
-            { id: "n4", type: "agentTask", data: { label: "B", harness: "h", model: "", prompt: "two", retries: 0, timeoutSec: 10 } },
+            {
+              id: "n3",
+              type: "agentTask",
+              data: {
+                label: "A",
+                harness: "h",
+                model: "",
+                prompt: "one",
+                retries: 0,
+                timeoutSec: 10,
+              },
+            },
+            {
+              id: "n4",
+              type: "agentTask",
+              data: {
+                label: "B",
+                harness: "h",
+                model: "",
+                prompt: "two",
+                retries: 0,
+                timeoutSec: 10,
+              },
+            },
             { id: "n5", type: "join", data: { label: "J", waitPolicy: "all" } },
             { id: "n6", type: "output", data: { label: "O", resultKey: "" } },
           ],
@@ -186,8 +252,23 @@ describe("control flow", () => {
         graph: {
           nodes: [
             { id: "n1", type: "trigger", data: { label: "T" } },
-            { id: "n2", type: "loop", data: { label: "L", items: "a\nb\nc", maxIterations: 2 } },
-            { id: "n3", type: "agentTask", data: { label: "A", harness: "h", model: "", prompt: "do {{item}}", retries: 0, timeoutSec: 10 } },
+            {
+              id: "n2",
+              type: "loop",
+              data: { label: "L", items: "a\nb\nc", maxIterations: 2 },
+            },
+            {
+              id: "n3",
+              type: "agentTask",
+              data: {
+                label: "A",
+                harness: "h",
+                model: "",
+                prompt: "do {{item}}",
+                retries: 0,
+                timeoutSec: 10,
+              },
+            },
           ],
           edges: [
             { id: "e1", source: "n1", target: "n2" },
@@ -213,8 +294,19 @@ describe("control flow", () => {
 describe("run file paths", () => {
   it("passes absolute paths through and still cages relative escapes", async () => {
     const { projectPath } = await import("./executor");
-    expect(projectPath("C:/proj", "C:/elsewhere/a.md")).toMatch(/elsewhere/);
-    expect(() => projectPath("C:/proj", "../outside.md")).toThrow(/project/i);
+    const path = await import("node:path");
+    // Build genuinely-absolute paths for the host platform: `C:/...` is
+    // absolute on Windows but a relative path on POSIX, where resolving it
+    // against the cwd would (correctly) cage it — and the test would fail
+    // on the Linux CI legs.
+    const root = path.parse(process.cwd()).root;
+    const cwd = path.join(root, "proj");
+    expect(projectPath(cwd, path.join(root, "elsewhere", "a.md"))).toMatch(
+      /elsewhere/,
+    );
+    expect(() => projectPath(cwd, path.join("..", "outside.md"))).toThrow(
+      /project/i,
+    );
   });
 
   it("expands a directory pattern into its text files", async () => {
@@ -277,7 +369,11 @@ describe("run file paths", () => {
           graph: {
             nodes: [
               { id: "n1", type: "trigger", data: { label: "T" } },
-              { id: "n2", type: "fileRead", data: { label: "R", pattern: "nothing/*.md" } },
+              {
+                id: "n2",
+                type: "fileRead",
+                data: { label: "R", pattern: "nothing/*.md" },
+              },
             ],
             edges: [{ id: "e1", source: "n1", target: "n2" }],
           },
@@ -299,7 +395,16 @@ describe("web, memory and notify nodes", () => {
         graph: {
           nodes: [
             { id: "n1", type: "trigger", data: { label: "T" } },
-            { id: "n2", type: "httpRequest", data: { label: "H", method: "GET", url: "https://x.test/a", body: "" } },
+            {
+              id: "n2",
+              type: "httpRequest",
+              data: {
+                label: "H",
+                method: "GET",
+                url: "https://x.test/a",
+                body: "",
+              },
+            },
             { id: "n3", type: "output", data: { label: "O", resultKey: "" } },
           ],
           edges: [
@@ -324,7 +429,11 @@ describe("web, memory and notify nodes", () => {
           graph: {
             nodes: [
               { id: "n1", type: "trigger", data: { label: "T" } },
-              { id: "n2", type: "urlFetch", data: { label: "U", url: "https://x.test/missing" } },
+              {
+                id: "n2",
+                type: "urlFetch",
+                data: { label: "U", url: "https://x.test/missing" },
+              },
             ],
             edges: [{ id: "e1", source: "n1", target: "n2" }],
           },
@@ -348,7 +457,15 @@ describe("web, memory and notify nodes", () => {
         graph: {
           nodes: [
             { id: "n1", type: "trigger", data: { label: "T" } },
-            { id: "n2", type: "notify", data: { label: "N", channel: "https://hooks.test/x", message: "done {{lastOutput}}" } },
+            {
+              id: "n2",
+              type: "notify",
+              data: {
+                label: "N",
+                channel: "https://hooks.test/x",
+                message: "done {{lastOutput}}",
+              },
+            },
           ],
           edges: [{ id: "e1", source: "n1", target: "n2" }],
         },
@@ -366,7 +483,11 @@ describe("web, memory and notify nodes", () => {
           graph: {
             nodes: [
               { id: "n1", type: "trigger", data: { label: "T" } },
-              { id: "n2", type: "notify", data: { label: "N", channel: "#general", message: "hi" } },
+              {
+                id: "n2",
+                type: "notify",
+                data: { label: "N", channel: "#general", message: "hi" },
+              },
             ],
             edges: [{ id: "e1", source: "n1", target: "n2" }],
           },
@@ -386,7 +507,11 @@ describe("web, memory and notify nodes", () => {
         graph: {
           nodes: [
             { id: "n1", type: "trigger", data: { label: "T" } },
-            { id: "n2", type: "vectorSearch", data: { label: "V", query: "flaky tests", maxResults: 3 } },
+            {
+              id: "n2",
+              type: "vectorSearch",
+              data: { label: "V", query: "flaky tests", maxResults: 3 },
+            },
             { id: "n3", type: "output", data: { label: "O", resultKey: "" } },
           ],
           edges: [
@@ -403,7 +528,9 @@ describe("web, memory and notify nodes", () => {
   it("matches destructive commands on word boundaries", async () => {
     const { matchesDestructive } = await import("./executor");
     expect(matchesDestructive("rm -rf dist", ["rm"])).toBe(true);
-    expect(matchesDestructive("confirm the platform ships", ["rm"])).toBe(false);
+    expect(matchesDestructive("confirm the platform ships", ["rm"])).toBe(
+      false,
+    );
   });
 });
 
@@ -420,9 +547,28 @@ describe("approval pause and resume", () => {
     const graph = {
       nodes: [
         { id: "n1", type: "trigger", data: { label: "T" } },
-        { id: "n2", type: "agentTask", data: { label: "A", harness: "h", model: "", prompt: "work", retries: 0, timeoutSec: 10 } },
-        { id: "n3", type: "approval", data: { label: "Gate", approver: "", instructions: "check it" } },
-        { id: "n4", type: "fileWrite", data: { label: "W", path: "o.md", content: "{{lastOutput}}" } },
+        {
+          id: "n2",
+          type: "agentTask",
+          data: {
+            label: "A",
+            harness: "h",
+            model: "",
+            prompt: "work",
+            retries: 0,
+            timeoutSec: 10,
+          },
+        },
+        {
+          id: "n3",
+          type: "approval",
+          data: { label: "Gate", approver: "", instructions: "check it" },
+        },
+        {
+          id: "n4",
+          type: "fileWrite",
+          data: { label: "W", path: "o.md", content: "{{lastOutput}}" },
+        },
       ],
       edges: [
         { id: "e1", source: "n1", target: "n2" },
@@ -430,7 +576,10 @@ describe("approval pause and resume", () => {
         { id: "e3", source: "n3", target: "n4" },
       ],
     };
-    const started = startWorkflowRun({ workflowId: "wa", trigger: "manual", graph }, deps);
+    const started = startWorkflowRun(
+      { workflowId: "wa", trigger: "manual", graph },
+      deps,
+    );
     await vi.waitFor(() => expect(getRunPause("wa")).toBe("n3"));
     await approveStep(getActiveRun("wa")!, "n3", "looks good");
     const { runId } = await started;
@@ -444,11 +593,18 @@ describe("approval pause and resume", () => {
     const graph = {
       nodes: [
         { id: "n1", type: "trigger", data: { label: "T" } },
-        { id: "n2", type: "approval", data: { label: "Gate", approver: "", instructions: "check" } },
+        {
+          id: "n2",
+          type: "approval",
+          data: { label: "Gate", approver: "", instructions: "check" },
+        },
       ],
       edges: [{ id: "e1", source: "n1", target: "n2" }],
     };
-    const started = startWorkflowRun({ workflowId: "wd", trigger: "manual", graph }, deps);
+    const started = startWorkflowRun(
+      { workflowId: "wd", trigger: "manual", graph },
+      deps,
+    );
     await vi.waitFor(() => expect(getRunPause("wd")).toBe("n2"));
     await denyStep(getActiveRun("wd")!, "n2", "not yet");
     await expect(started).rejects.toThrow(/not yet|denied/i);

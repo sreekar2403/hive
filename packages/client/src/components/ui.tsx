@@ -107,7 +107,10 @@ export function IconButton({
 export function Card({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
   return (
     <div
-      className={cn("bg-surface border border-line rounded-lg shadow-card", className)}
+      className={cn(
+        "bg-surface border border-line rounded-lg shadow-card",
+        className,
+      )}
       {...props}
     />
   );
@@ -167,9 +170,7 @@ export function PageHeader({
     <div className="flex items-end justify-between gap-6 mb-4">
       <div className="min-w-0">
         {eyebrow ? <span className="eyebrow mr-2">{eyebrow}</span> : null}
-        <h1 className="inline text-[20px] font-semibold text-ink">
-          {title}
-        </h1>
+        <h1 className="inline text-[20px] font-semibold text-ink">{title}</h1>
         {description ? (
           <p className="text-[12px] text-muted mt-1 truncate max-w-[68ch]">
             {description}
@@ -507,7 +508,10 @@ export function EmptyState({
         aria-hidden="true"
       />
       {icon ? (
-        <div className="relative mb-3 text-faint [&>svg]:size-6" aria-hidden="true">
+        <div
+          className="relative mb-3 text-faint [&>svg]:size-6"
+          aria-hidden="true"
+        >
           {icon}
         </div>
       ) : null}

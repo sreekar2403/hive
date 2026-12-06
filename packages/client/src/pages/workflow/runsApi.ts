@@ -9,12 +9,7 @@ export type WorkflowRunStatus =
   | "cancelled";
 
 export type WorkflowRunStepStatus =
-  | "pending"
-  | "running"
-  | "waiting_approval"
-  | "success"
-  | "failed"
-  | "skipped";
+  "pending" | "running" | "waiting_approval" | "success" | "failed" | "skipped";
 
 export interface WorkflowRunRecord {
   id: string;
@@ -54,7 +49,9 @@ export async function startRun(
   return data.run;
 }
 
-export async function listRuns(workflowId: string): Promise<WorkflowRunRecord[]> {
+export async function listRuns(
+  workflowId: string,
+): Promise<WorkflowRunRecord[]> {
   const data = await API.get<{ runs: WorkflowRunRecord[] }>(
     `/api/workflows/${workflowId}/runs`,
   );

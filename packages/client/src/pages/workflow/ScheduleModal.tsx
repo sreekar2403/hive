@@ -1,12 +1,6 @@
 import { useEffect, useState } from "react";
 import { CalendarClock, Trash2 } from "lucide-react";
-import {
-  Button,
-  Field,
-  Input,
-  Modal,
-  Switch,
-} from "../../components/ui";
+import { Button, Field, Input, Modal, Switch } from "../../components/ui";
 import { API } from "../../lib/api";
 import { cn } from "../../lib/cn";
 
@@ -46,7 +40,10 @@ export function buildScheduleBody(input: {
   };
 }
 
-export function validateScheduleInput(name: string, cron: string): string | null {
+export function validateScheduleInput(
+  name: string,
+  cron: string,
+): string | null {
   if (!name.trim()) return "Give the schedule a name.";
   if (!cron.trim()) return "Enter a cron expression.";
   return null;
@@ -128,7 +125,9 @@ export function ScheduleModal({
       else await API.post("/api/schedules", body);
       onSaved();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save the schedule.");
+      setError(
+        err instanceof Error ? err.message : "Could not save the schedule.",
+      );
     } finally {
       setSaving(false);
     }
@@ -142,7 +141,9 @@ export function ScheduleModal({
       await API.del(`/api/schedules/${existing.id}`);
       onDeleted();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not delete the schedule.");
+      setError(
+        err instanceof Error ? err.message : "Could not delete the schedule.",
+      );
     } finally {
       setSaving(false);
     }
@@ -158,13 +159,22 @@ export function ScheduleModal({
       footer={
         <>
           {existing ? (
-            <Button variant="danger" onClick={() => void remove()} disabled={saving} className="mr-auto">
+            <Button
+              variant="danger"
+              onClick={() => void remove()}
+              disabled={saving}
+              className="mr-auto"
+            >
               <Trash2 className="size-4" />
               Delete
             </Button>
           ) : null}
           <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" onClick={() => void save()} disabled={saving}>
+          <Button
+            variant="primary"
+            onClick={() => void save()}
+            disabled={saving}
+          >
             {saving ? "Saving…" : existing ? "Save changes" : "Create schedule"}
           </Button>
         </>
@@ -205,7 +215,11 @@ export function ScheduleModal({
               {preview.cronSummary}
             </span>
             {preview.nextRuns.slice(0, 3).map((t) => (
-              <span key={t} className="font-mono text-[11px] text-muted" data-numeric>
+              <span
+                key={t}
+                className="font-mono text-[11px] text-muted"
+                data-numeric
+              >
                 {new Date(t).toLocaleString()}
               </span>
             ))}

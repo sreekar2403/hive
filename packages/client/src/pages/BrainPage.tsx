@@ -271,67 +271,70 @@ export function BrainPage() {
       </div>
 
       <div className="soul-pane flex-1 min-h-0 overflow-y-auto p-6">
-            <div className="max-w-4xl w-full mx-auto">
-              {tab === "soul" ? (
-                <Card className="soul-pane-card flex flex-col">
-                  <CardHeader
-                    title={`soul.md (${scope})`}
-                    eyebrow={soulPath ?? undefined}
-                    actions={
-                      <div className="flex items-center gap-2">
-                        <Button
-                          size="sm"
-                          onClick={() => void loadSoul()}
-                          disabled={soulBusy}
-                        >
-                          <RefreshCw
-                            className={cn("size-3.5", soulBusy && "animate-spin")}
-                          />
-                          Reload
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="primary"
-                          onClick={() => void saveSoul()}
-                          disabled={!soulDirty || soulBusy}
-                        >
-                          <Save className="size-3.5" />
-                          Save
-                        </Button>
-                      </div>
-                    }
-                  />
-                  <div className="p-4 flex-1 flex flex-col gap-3 min-h-0">
-                    {soulError ? (
-                      <div className="px-3 py-2 rounded-md border border-danger bg-danger-soft text-[12px] text-danger">
-                        {soulError}
-                      </div>
-                    ) : null}
-                    <Textarea
-                      value={soul}
-                      onChange={(e) => {
-                        setSoul(e.target.value);
-                        setSoulDirty(true);
-                      }}
-                      placeholder="soul.md is empty so far — run tasks and approve suggestions, or write your own standing preferences here."
-                      className="font-mono text-[12px] soul-pane-editor flex-1 min-h-0"
+        <div className="max-w-4xl w-full mx-auto">
+          {tab === "soul" ? (
+            <Card className="soul-pane-card flex flex-col">
+              <CardHeader
+                title={`soul.md (${scope})`}
+                eyebrow={soulPath ?? undefined}
+                actions={
+                  <div className="flex items-center gap-2">
+                    <Button
+                      size="sm"
+                      onClick={() => void loadSoul()}
                       disabled={soulBusy}
-                    />
-                    <div className="flex items-center gap-2 text-[12px] shrink-0">
-                      {soulBusy ? (
-                        <span className="text-muted">Working…</span>
-                      ) : soulDirty ? (
-                        <span className="text-warn">Unsaved changes.</span>
-                      ) : (
-                        <span className="text-muted">All changes saved.</span>
-                      )}
-                      <span className="ml-auto font-mono text-[11px] text-muted" data-numeric>
-                        {soul.split(/\s+/).filter(Boolean).length} words
-                      </span>
-                    </div>
+                    >
+                      <RefreshCw
+                        className={cn("size-3.5", soulBusy && "animate-spin")}
+                      />
+                      Reload
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      onClick={() => void saveSoul()}
+                      disabled={!soulDirty || soulBusy}
+                    >
+                      <Save className="size-3.5" />
+                      Save
+                    </Button>
                   </div>
-                </Card>
-              ) : null}
+                }
+              />
+              <div className="p-4 flex-1 flex flex-col gap-3 min-h-0">
+                {soulError ? (
+                  <div className="px-3 py-2 rounded-md border border-danger bg-danger-soft text-[12px] text-danger">
+                    {soulError}
+                  </div>
+                ) : null}
+                <Textarea
+                  value={soul}
+                  onChange={(e) => {
+                    setSoul(e.target.value);
+                    setSoulDirty(true);
+                  }}
+                  placeholder="soul.md is empty so far — run tasks and approve suggestions, or write your own standing preferences here."
+                  className="font-mono text-[12px] soul-pane-editor flex-1 min-h-0"
+                  disabled={soulBusy}
+                />
+                <div className="flex items-center gap-2 text-[12px] shrink-0">
+                  {soulBusy ? (
+                    <span className="text-muted">Working…</span>
+                  ) : soulDirty ? (
+                    <span className="text-warn">Unsaved changes.</span>
+                  ) : (
+                    <span className="text-muted">All changes saved.</span>
+                  )}
+                  <span
+                    className="ml-auto font-mono text-[11px] text-muted"
+                    data-numeric
+                  >
+                    {soul.split(/\s+/).filter(Boolean).length} words
+                  </span>
+                </div>
+              </div>
+            </Card>
+          ) : null}
           {tab === "records" ? (
             <div className="flex flex-col gap-4">
               <div className="flex items-end gap-2 flex-wrap">
@@ -560,8 +563,8 @@ export function BrainPage() {
               )}
             </div>
           ) : null}
-            </div>
-          </div>
+        </div>
+      </div>
     </div>
   );
 }

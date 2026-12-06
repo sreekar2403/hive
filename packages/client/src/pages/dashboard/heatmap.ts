@@ -110,7 +110,11 @@ export function buildHeatmapGrid(
   const monthLabels: MonthLabel[] = [];
   let lastLabelMonth = -1;
 
-  for (let colStart = gridStart; colStart <= gridEnd; colStart += 7 * 86_400_000) {
+  for (
+    let colStart = gridStart;
+    colStart <= gridEnd;
+    colStart += 7 * 86_400_000
+  ) {
     const week: HeatmapCell[] = [];
     for (let i = 0; i < 7; i++) {
       const ts = colStart + i * 86_400_000;

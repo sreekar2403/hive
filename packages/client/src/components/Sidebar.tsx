@@ -53,11 +53,7 @@ export function Sidebar() {
   return (
     <aside className="w-[13.5rem] shrink-0 bg-surface border-r border-line flex flex-col h-full">
       <div className="h-14 flex items-center gap-2.5 px-4 border-b border-line shrink-0">
-        <img
-          src="/icon.png"
-          alt=""
-          className="size-6 shrink-0 rounded-md"
-        />
+        <img src="/icon.png" alt="" className="size-6 shrink-0 rounded-md" />
         <span className="text-[15px] font-semibold tracking-tight text-ink">
           Hive
         </span>
@@ -116,4 +112,3 @@ export function Sidebar() {
     </aside>
   );
 }
-

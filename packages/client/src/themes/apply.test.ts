@@ -47,9 +47,7 @@ describe("applyPalette", () => {
     applyPalette(el, p);
     expect(el.style.getPropertyValue("--hive-bg").trim()).toBe(p.bg);
     expect(el.style.getPropertyValue("--hive-accent").trim()).toBe(p.accent);
-    expect(el.style.getPropertyValue("--hive-agent-pi").trim()).toBe(
-      p.agentPi,
-    );
+    expect(el.style.getPropertyValue("--hive-agent-pi").trim()).toBe(p.agentPi);
     expect(el.style.getPropertyValue("color-scheme").trim()).toBe("dark");
   });
 

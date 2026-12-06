@@ -3,8 +3,15 @@ import { getDb } from "./database";
 
 const db = getDb();
 
-export type WorkflowRunStatus = "queued" | "running" | "waiting_approval" | "success" | "failed" | "cancelled";
-export type WorkflowRunStepStatus = "pending" | "running" | "waiting_approval" | "success" | "failed" | "skipped";
+export type WorkflowRunStatus =
+  | "queued"
+  | "running"
+  | "waiting_approval"
+  | "success"
+  | "failed"
+  | "cancelled";
+export type WorkflowRunStepStatus =
+  "pending" | "running" | "waiting_approval" | "success" | "failed" | "skipped";
 
 export interface WorkflowRun {
   id: string;
@@ -53,21 +60,23 @@ export function createWorkflowRun(input: {
     finished_at: null,
   };
 
-  getDb().prepare(
-    `INSERT INTO workflow_runs (id, workflow_id, project_id, trigger, schedule_id, input, output, error, status, started_at, finished_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run(
-    run.id,
-    run.workflow_id,
-    run.project_id,
-    run.trigger,
-    run.schedule_id,
-    run.input,
-    run.output,
-    run.error,
-    run.status,
-    run.started_at,
-    run.finished_at,
-  );
+  getDb()
+    .prepare(
+      `INSERT INTO workflow_runs (id, workflow_id, project_id, trigger, schedule_id, input, output, error, status, started_at, finished_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .run(
+      run.id,
+      run.workflow_id,
+      run.project_id,
+      run.trigger,
+      run.schedule_id,
+      run.input,
+      run.output,
+      run.error,
+      run.status,
+      run.started_at,
+      run.finished_at,
+    );
 
   return run;
 }
@@ -89,14 +98,18 @@ export function updateWorkflowRun(
   const error = patch.error ?? existing.error;
   const finishedAt = patch.finishedAt ?? existing.finished_at;
 
-  getDb().prepare(
-    `UPDATE workflow_runs SET status = ?, output = ?, error = ?, finished_at = ? WHERE id = ?`,
-  ).run(status, output, error, finishedAt, id);
+  getDb()
+    .prepare(
+      `UPDATE workflow_runs SET status = ?, output = ?, error = ?, finished_at = ? WHERE id = ?`,
+    )
+    .run(status, output, error, finishedAt, id);
 
   return getWorkflowRun(id);
 }
 
-export function getWorkflowRun(id: string): (WorkflowRun & { steps: WorkflowRunStep[] }) | null {
+export function getWorkflowRun(
+  id: string,
+): (WorkflowRun & { steps: WorkflowRunStep[] }) | null {
   const runStmt = db.prepare("SELECT * FROM workflow_runs WHERE id = ?");
   const row = runStmt.get(id) as WorkflowRun | undefined;
   if (!row) return null;
@@ -109,7 +122,10 @@ export function getWorkflowRun(id: string): (WorkflowRun & { steps: WorkflowRunS
   return { ...row, steps };
 }
 
-export function listWorkflowRuns(workflowId: string, limit?: number): WorkflowRun[] {
+export function listWorkflowRuns(
+  workflowId: string,
+  limit?: number,
+): WorkflowRun[] {
   const where = "WHERE workflow_id = ?";
   const params = [workflowId];
 
@@ -144,19 +160,21 @@ export function recordWorkflowStep(input: {
     finished_at: null,
   };
 
-  getDb().prepare(
-    `INSERT INTO workflow_run_steps (id, run_id, node_id, node_type, status, output, error, started_at, finished_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run(
-    step.id,
-    step.run_id,
-    step.node_id,
-    step.node_type,
-    step.status,
-    step.output,
-    step.error,
-    step.started_at,
-    step.finished_at,
-  );
+  getDb()
+    .prepare(
+      `INSERT INTO workflow_run_steps (id, run_id, node_id, node_type, status, output, error, started_at, finished_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .run(
+      step.id,
+      step.run_id,
+      step.node_id,
+      step.node_type,
+      step.status,
+      step.output,
+      step.error,
+      step.started_at,
+      step.finished_at,
+    );
 
   return step;
 }
@@ -178,9 +196,11 @@ export function updateWorkflowStep(
   const error = patch.error ?? existing.error;
   const finishedAt = patch.finishedAt ?? existing.finished_at;
 
-  getDb().prepare(
-    `UPDATE workflow_run_steps SET status = ?, output = ?, error = ?, finished_at = ? WHERE id = ?`,
-  ).run(status, output, error, finishedAt, id);
+  getDb()
+    .prepare(
+      `UPDATE workflow_run_steps SET status = ?, output = ?, error = ?, finished_at = ? WHERE id = ?`,
+    )
+    .run(status, output, error, finishedAt, id);
 }
 
 export function getWorkflowRunStep(id: string): WorkflowRunStep | undefined {

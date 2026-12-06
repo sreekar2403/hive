@@ -33,9 +33,7 @@ export function GrowthPanel({ stats }: { stats: ActivityStats }) {
       </div>
 
       {growth.byHarness.length === 0 ? (
-        <p className="text-[13px] text-muted">
-          No runs in this period yet.
-        </p>
+        <p className="text-[13px] text-muted">No runs in this period yet.</p>
       ) : (
         <div className="flex flex-col gap-2">
           <div className="eyebrow">By harness</div>
@@ -78,7 +76,10 @@ function Metric({
   return (
     <div className="rounded-md border border-line bg-surface-2 px-3 py-2.5">
       <div className="eyebrow mb-1.5">{label}</div>
-      <div className="text-[22px] leading-none font-semibold text-ink" data-numeric>
+      <div
+        className="text-[22px] leading-none font-semibold text-ink"
+        data-numeric
+      >
         {value}
       </div>
       <div className="text-[11px] text-muted mt-1">{hint}</div>

@@ -1,10 +1,6 @@
 import { useMemo, useState } from "react";
 import { cn } from "../../lib/cn";
-import {
-  buildHeatmapGrid,
-  type ActivityDay,
-  type HeatLevel,
-} from "./heatmap";
+import { buildHeatmapGrid, type ActivityDay, type HeatLevel } from "./heatmap";
 
 const LEVEL_CLASSES: Record<HeatLevel, string> = {
   0: "bg-line/70",
@@ -61,9 +57,7 @@ export function ActivityHeatmap({
               }
               className={cn(
                 "rounded-[3px] w-3 h-3",
-                cell.inPeriod
-                  ? LEVEL_CLASSES[cell.level]
-                  : "bg-transparent",
+                cell.inPeriod ? LEVEL_CLASSES[cell.level] : "bg-transparent",
               )}
             />
           )),

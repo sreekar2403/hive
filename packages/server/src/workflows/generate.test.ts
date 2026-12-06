@@ -10,11 +10,7 @@ import {
   setGenerateDeps,
 } from "./generate";
 
-function fakeHarness(
-  output: string,
-  success = true,
-  stderr = "",
-): Harness {
+function fakeHarness(output: string, success = true, stderr = ""): Harness {
   return {
     name: "fake",
     isAvailable: async () => true,
@@ -155,12 +151,10 @@ describe("coerceGeneratedGraph edges", () => {
       },
       8,
     );
-    expect(
-      res.edges.find((e) => e.target === "n3")?.sourceHandle,
-    ).toBe("true");
-    expect(
-      res.edges.find((e) => e.target === "n4")?.sourceHandle,
-    ).toBe("false");
+    expect(res.edges.find((e) => e.target === "n3")?.sourceHandle).toBe("true");
+    expect(res.edges.find((e) => e.target === "n4")?.sourceHandle).toBe(
+      "false",
+    );
   });
 
   it("collapses duplicate pairs and chains the unwired remainder", () => {
@@ -189,15 +183,15 @@ describe("coerceGeneratedGraph edges", () => {
 describe("isDegenerateGraph", () => {
   it("rejects trigger-only and trigger-plus-note drafts", () => {
     expect(isDegenerateGraph([{ type: "trigger" }])).toBe(true);
-    expect(
-      isDegenerateGraph([{ type: "trigger" }, { type: "note" }]),
-    ).toBe(true);
+    expect(isDegenerateGraph([{ type: "trigger" }, { type: "note" }])).toBe(
+      true,
+    );
   });
 
   it("accepts a draft with one working step", () => {
-    expect(
-      isDegenerateGraph([{ type: "trigger" }, { type: "fileRead" }]),
-    ).toBe(false);
+    expect(isDegenerateGraph([{ type: "trigger" }, { type: "fileRead" }])).toBe(
+      false,
+    );
   });
 });
 

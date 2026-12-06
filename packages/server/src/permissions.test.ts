@@ -82,7 +82,7 @@ describe("PermissionManager", () => {
         "git checkout -b cleanup/remove-repeated-intro",
         "git push -u origin cleanup/remove-repeated-intro",
         "git fetch origin",
-        'gh pr list --head cleanup/remove-repeated-intro --state all',
+        "gh pr list --head cleanup/remove-repeated-intro --state all",
         "git ls-remote --heads origin cleanup/remove-repeated-intro",
         String.raw`git show HEAD -- C:\proj\remove-me\file.ts`,
       ];
@@ -93,9 +93,9 @@ describe("PermissionManager", () => {
     });
 
     it("still catches Remove-Item and remote removal", () => {
-      expect(permissionManager.matchDestructive("Remove-Item -Recurse -Force foo")).toEqual([
-        "remove",
-      ]);
+      expect(
+        permissionManager.matchDestructive("Remove-Item -Recurse -Force foo"),
+      ).toEqual(["remove"]);
       expect(
         permissionManager.matchDestructive("git remote remove origin"),
       ).toEqual(["remove"]);
