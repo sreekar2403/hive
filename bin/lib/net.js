@@ -290,6 +290,35 @@ function liveEntries(record) {
   );
 }
 
+/**
+ * Forgets the pids one run was responsible for, leaving anybody else's
+ * entries alone.
+ *
+ * Two launchers can run out of one checkout at the same time — a `hive
+ * web` and the desktop app, say — and each keeps its own record of what
+ * it started. One of them stopping must not erase the other's, or `hive
+ * stop` would no longer know about it.
+ */
+function forgetRuntimeEntries(file, pids) {
+  const record = readRuntimeFile(file);
+  if (!record) return;
+
+  const mine = new Set(pids.filter((pid) => Number.isInteger(pid)));
+  const kept = (Array.isArray(record.processes) ? record.processes : []).filter(
+    (entry) => !mine.has(entry?.pid),
+  );
+
+  try {
+    if (kept.length === 0) {
+      require("fs").unlinkSync(file);
+    } else {
+      writeRuntimeFile(file, { ...record, processes: kept });
+    }
+  } catch {
+    // A missing record only costs `hive stop` its precision.
+  }
+}
+
 function isProcessRunning(pid) {
   try {
     process.kill(pid, 0);
@@ -306,6 +335,7 @@ module.exports = {
   SERVER_MODE_PREFIX,
   SERVER_MODE_STARTED,
   findFreePort,
+  forgetRuntimeEntries,
   getJson,
   getText,
   hiveIsListening,

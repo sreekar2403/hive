@@ -29,6 +29,7 @@ const {
   SERVER_MODE_PREFIX,
   SERVER_MODE_STARTED,
   findFreePort,
+  forgetRuntimeEntries,
   getJson,
   hiveIsListening,
   isHiveUi,
@@ -338,6 +339,19 @@ async function waitFor(check, { label, timeoutMs = 60000, everyMs = 250 }) {
 const children = [];
 let shuttingDown = false;
 
+/**
+ * A handle that keeps the process alive while it waits for something.
+ *
+ * A promise that never settles does not: Node exits when the event loop
+ * has nothing left in it, so "wait forever" needs a real handle, not an
+ * unresolved await.
+ */
+let keepAlive = null;
+
+function waitForever() {
+  keepAlive = setInterval(() => {}, 1 << 30);
+}
+
 function launch(name, args, { cwd, env, colorise, onLine, filter }) {
   const child = spawn(process.execPath, args, {
     cwd,
@@ -373,10 +387,19 @@ function shutdown(code = 0) {
   shuttingDown = true;
   note("shutting down…");
   stopChildren();
-  // The run is over: its record is stale, and leaving it would make
-  // `hive stop` report processes that are already gone.
+  if (keepAlive) {
+    clearInterval(keepAlive);
+    keepAlive = null;
+  }
+  // The run is over: its own entries are stale, and leaving them would
+  // make `hive stop` report processes that are already gone. Anybody
+  // else's entries stay — another launcher may be running out of this
+  // same checkout.
   try {
-    fs.unlinkSync(runtimeFilePath(ROOT));
+    forgetRuntimeEntries(runtimeFilePath(ROOT), [
+      process.pid,
+      ...children.map(({ child }) => child.pid),
+    ]);
   } catch {
     // No record, or already removed.
   }
@@ -1252,7 +1275,7 @@ async function main() {
       // Attached to a server somebody else started. Stay up so Ctrl+C
       // means "detach", and so the desktop app has a child to watch.
       note("attached to the server already running — Ctrl+C to detach.");
-      await new Promise(() => {});
+      waitForever();
     }
     return;
   }

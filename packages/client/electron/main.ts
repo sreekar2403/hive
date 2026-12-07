@@ -8,6 +8,7 @@ import {
 import * as path from "path";
 import { errorPageUrl } from "./errorPage";
 import { startHiveServer, type HiveServer } from "./server";
+import { startUpdateWatcher, type UpdateReady } from "./updater";
 
 let mainWindow: BrowserWindow | null = null;
 
@@ -23,6 +24,15 @@ let apiBase = "";
 
 /** The server this app started, if it started one. */
 let server: HiveServer | null = null;
+
+/**
+ * Whether this is the installed app rather than a checkout run.
+ *
+ * The two have different update stories — the checkout is told to `git
+ * pull`, the installed app replaces itself — so the renderer has to know
+ * which one it is in.
+ */
+const isInstalledApp = app.isPackaged;
 
 // Must match `build.appId` in package.json. Without it Windows falls back to
 // Electron's own AppUserModelID, so the shell groups the window under Electron
@@ -101,6 +111,21 @@ app.whenReady().then(async () => {
     event.returnValue = apiBase;
   });
 
+  ipcMain.on("hive:is-installed-app", (event) => {
+    event.returnValue = isInstalledApp;
+  });
+
+  // The renderer asks the main process to install a downloaded update.
+  // It only ever does that because a person pressed the button: the app
+  // never restarts itself under a running agent.
+  ipcMain.on("hive:install-update", () => {
+    void import("electron-updater")
+      .then(({ autoUpdater }) => autoUpdater.quitAndInstall())
+      .catch(() => {
+        // The updater could not be loaded; there is nothing to install.
+      });
+  });
+
   // Keep OS chrome (scrollbars, titlebar accents) on the app's resolved mode.
   // themeSource is global; the renderer sends on every resolved-mode change.
   ipcMain.on("nativeTheme:set", (_event, mode: unknown) => {
@@ -129,6 +154,10 @@ app.whenReady().then(async () => {
         dataDir: app.getPath("userData"),
         appRoot: app.getAppPath(),
         packaged: app.isPackaged,
+        // Tells the server that it is running under the installed app, so
+        // it leaves update notices to the app's own updater. The checkout's
+        // notice says "git pull", which is nonsense here.
+        env: { HIVE_INSTALLED_APP: "1" },
       });
       apiBase = server.url;
     } catch (err) {
@@ -137,6 +166,25 @@ app.whenReady().then(async () => {
     }
   } else {
     apiBase = process.env.HIVE_API_BASE ?? "";
+  }
+
+  if (isInstalledApp) {
+    // electron-updater is only loaded when there is something to update:
+    // in a checkout run the server owns update notices, and loading an
+    // updater that will never be used is just a way to fail at startup.
+    void import("electron-updater")
+      .then(({ autoUpdater }) => {
+        startUpdateWatcher({
+          updater: autoUpdater,
+          enabled: true,
+          onReady: (ready: UpdateReady) => {
+            mainWindow?.webContents.send("hive:update-ready", ready);
+          },
+        });
+      })
+      .catch(() => {
+        // No updater in this build; the app works, it just never updates.
+      });
   }
 
   createWindow();
