@@ -112,4 +112,26 @@ describe("parseSchedule", () => {
   it("declines a recurrence it cannot express", () => {
     expect(parseSchedule("every fortnight at 9am")).toBeNull();
   });
+
+  it("reads a weekday by name", () => {
+    expect(parseSchedule("every monday at 9am")?.cron).toBe("0 9 * * 1");
+    expect(parseSchedule("every friday at 5pm")?.cron).toBe("0 17 * * 5");
+    expect(parseSchedule("every sunday at 8am")?.cron).toBe("0 8 * * 0");
+    expect(parseSchedule("every sat at 9am")?.cron).toBe("0 9 * * 6");
+  });
+
+  it("reads each as every", () => {
+    expect(parseSchedule("each day at 9am")?.cron).toBe("0 9 * * *");
+    expect(parseSchedule("each morning at 7am")?.cron).toBe("0 7 * * *");
+    expect(parseSchedule("each night at 11pm")?.cron).toBe("0 23 * * *");
+    expect(parseSchedule("each friday at 5pm")?.cron).toBe("0 17 * * 5");
+    expect(parseSchedule("each month at 9am")?.cron).toBe("0 9 1 * *");
+    expect(parseSchedule("each week at 9am")?.cron).toBe("0 9 * * 1");
+  });
+
+  it("reads an adverb as a recurrence", () => {
+    expect(parseSchedule("monthly at 9am")?.cron).toBe("0 9 1 * *");
+    expect(parseSchedule("yearly at 9am")?.cron).toBe("0 9 1 1 *");
+    expect(parseSchedule("annually at 9am")?.cron).toBe("0 9 1 1 *");
+  });
 });

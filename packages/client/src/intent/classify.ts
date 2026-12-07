@@ -1,4 +1,4 @@
-import { findTime } from "./nlToCron";
+import { findTime, parseSchedule } from "./nlToCron";
 
 /**
  * What a line of text is asking for.
@@ -10,7 +10,15 @@ import { findTime } from "./nlToCron";
  */
 export type Intent = "chat" | "schedule" | "task" | "workflow";
 
-/** "every 15 minutes", "every weekday", "every friday" — an explicit recurrence. */
+/**
+ * "every 15 minutes", "every 2 days" — an explicit recurrence.
+ *
+ * The parser is the authority on the recurrences it can actually put on a
+ * clock, and it is asked directly below. This list exists for the ones it
+ * cannot: "every 2 days" is plainly a recurrence, but cron has no honest
+ * way to say it, so the card shows as a ghost rather than the sentence
+ * disappearing into chat.
+ */
 const EXPLICIT_RECURRENCE =
   /\bevery\s+(?:\d+\s+)?(?:minutes?|hours?|days?|weekdays?|weekends?|weeks?|months?|years?|nights?|mornings?|evenings?|afternoons?)\b/i;
 
@@ -47,6 +55,11 @@ const WORKFLOW = /\b(workflow|automation|pipeline)\b/i;
  * The schedule reading wins when both could apply: "schedule a task every
  * day at 9am" is unmistakably a schedule, and a card that turns into the
  * wrong thing is worse than no card.
+ *
+ * Whether a sentence is a recurrence is asked of the parser rather than
+ * from a second list of keywords here. Two lists drift: the parser learned
+ * "every friday" while this table did not, and a sentence the parser could
+ * read never became a card because it was classified as chat.
  */
 export function classifyIntent(text: string): Intent {
   const trimmed = text.trim();
@@ -55,7 +68,8 @@ export function classifyIntent(text: string): Intent {
   if (
     EXPLICIT_RECURRENCE.test(trimmed) ||
     (LOOSE_RECURRENCE.test(trimmed) && findTime(trimmed)) ||
-    SCHEDULING.test(trimmed)
+    SCHEDULING.test(trimmed) ||
+    parseSchedule(trimmed)
   ) {
     return "schedule";
   }

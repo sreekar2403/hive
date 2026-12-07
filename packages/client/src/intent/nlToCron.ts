@@ -149,7 +149,7 @@ interface Rule {
 /** The recurrence, in the order the words are usually written. */
 const RULES: Rule[] = [
   {
-    pattern: /\bevery\s+(?:(\d+)\s+)?minutes?\b/i,
+    pattern: /\b(?:every|each)\s+(?:(\d+)\s+)?minutes?\b/i,
     usesTime: false,
     build: (m) => {
       const n = m[1] ? Number(m[1]) : 1;
@@ -161,7 +161,7 @@ const RULES: Rule[] = [
     },
   },
   {
-    pattern: /\bevery\s+(?:(\d+)\s+)?hours?\b/i,
+    pattern: /\b(?:every|each)\s+(?:(\d+)\s+)?hours?\b/i,
     usesTime: false,
     build: (m) => {
       const n = m[1] ? Number(m[1]) : 1;
@@ -173,7 +173,7 @@ const RULES: Rule[] = [
     },
   },
   {
-    pattern: /\b(?:every\s+)?weekdays?\b/i,
+    pattern: /\b(?:(?:every|each)\s+)?weekdays?\b/i,
     build: (_m, time) => {
       const t = time ?? { hour: DEFAULT_HOUR, minute: 0, span: "" };
       return {
@@ -183,7 +183,7 @@ const RULES: Rule[] = [
     },
   },
   {
-    pattern: /\b(?:every\s+)?weekends?\b/i,
+    pattern: /\b(?:(?:every|each)\s+)?weekends?\b/i,
     build: (_m, time) => {
       const t = time ?? { hour: DEFAULT_HOUR, minute: 0, span: "" };
       return {
@@ -193,7 +193,10 @@ const RULES: Rule[] = [
     },
   },
   {
-    pattern: new RegExp(`\\bevery\\s+(?:week\\s+on\\s+)?(${DAY_WORDS})\\b`, "i"),
+    pattern: new RegExp(
+      `\\b(?:every|each)\\s+(?:week\\s+on\\s+)?(${DAY_WORDS})\\b`,
+      "i",
+    ),
     build: (m, time) => {
       const day = DAY_NAMES[m[1].toLowerCase()];
       if (day === undefined) return null;
@@ -205,7 +208,7 @@ const RULES: Rule[] = [
     },
   },
   {
-    pattern: /\bevery\s+month\b/i,
+    pattern: /\b(?:every|each)\s+month\b|\bmonthly\b/i,
     build: (_m, time) => {
       const t = time ?? { hour: DEFAULT_HOUR, minute: 0, span: "" };
       return {
@@ -215,7 +218,7 @@ const RULES: Rule[] = [
     },
   },
   {
-    pattern: /\bevery\s+year\b/i,
+    pattern: /\b(?:every|each)\s+year\b|\byearly\b|\bannually\b/i,
     build: (_m, time) => {
       const t = time ?? { hour: DEFAULT_HOUR, minute: 0, span: "" };
       return {
@@ -225,7 +228,7 @@ const RULES: Rule[] = [
     },
   },
   {
-    pattern: /\bevery\s+day\b|\bdaily\b/i,
+    pattern: /\b(?:every|each)\s+day\b|\bdaily\b/i,
     build: (_m, time) => {
       const t = time ?? { hour: DEFAULT_HOUR, minute: 0, span: "" };
       return {
@@ -235,21 +238,21 @@ const RULES: Rule[] = [
     },
   },
   {
-    pattern: /\bevery\s+morning\b/i,
+    pattern: /\b(?:every|each)\s+morning\b/i,
     build: everyDayAt(DEFAULT_HOUR, "Every morning"),
   },
   {
-    pattern: /\bevery\s+afternoon\b/i,
+    pattern: /\b(?:every|each)\s+afternoon\b/i,
     build: everyDayAt(14, "Every afternoon"),
   },
   {
-    pattern: /\bevery\s+evening\b/i,
+    pattern: /\b(?:every|each)\s+evening\b/i,
     build: everyDayAt(18, "Every evening"),
   },
   {
     // "every night" says late by itself; "nightly" is an adverb for the
     // same thing, and needs a time of its own to say which night.
-    pattern: /\bevery\s+night\b|\bnightly\b/i,
+    pattern: /\b(?:every|each)\s+night\b|\bnightly\b/i,
     build: (m, time) => {
       const t = time ?? { hour: 23, minute: 0, span: "" };
       const name = /nightly/i.test(m[0]) ? "Nightly" : "Every night";
@@ -260,7 +263,7 @@ const RULES: Rule[] = [
     },
   },
   {
-    pattern: /\bevery\s+week\b|\bweekly\b/i,
+    pattern: /\b(?:every|each)\s+week\b|\bweekly\b/i,
     build: (_m, time) => {
       const t = time ?? { hour: DEFAULT_HOUR, minute: 0, span: "" };
       return {
