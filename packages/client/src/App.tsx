@@ -3,6 +3,7 @@ import { HashRouter, Routes, Route, Outlet } from "react-router-dom";
 import { Sidebar } from "./components/Sidebar";
 import { TopBar } from "./components/TopBar";
 import { SetupDialog } from "./components/SetupDialog";
+import { QuickCreate } from "./components/QuickCreate";
 import { ThemeProvider } from "./themes";
 import { ProjectProvider } from "./state/ProjectContext";
 import { ChatProvider } from "./state/ChatContext";
@@ -37,6 +38,8 @@ function Layout() {
           <Outlet />
         </main>
       </div>
+      {/* Cmd+K from anywhere: one input that becomes whatever you meant. */}
+      <QuickCreate />
     </div>
   );
 }

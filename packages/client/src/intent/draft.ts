@@ -37,11 +37,20 @@ export function isCronShaped(cron: string): boolean {
   return fields.every((field) => /^[\d*/,\-?#A-Za-z]+$/.test(field));
 }
 
-export function draftFor(text: string): CardDraft | null {
+/**
+ * What a sentence would become.
+ *
+ * `forced` overrides the reading — the quick-create bar lets the user say
+ * "make this a schedule" even when the words do not say so.
+ */
+export function draftFor(
+  text: string,
+  forced?: "schedule" | "task",
+): CardDraft | null {
   const trimmed = text.trim();
   if (!trimmed) return null;
 
-  const intent = classifyIntent(trimmed);
+  const intent = forced ?? classifyIntent(trimmed);
 
   if (intent === "schedule") {
     const parsed = parseSchedule(trimmed);
