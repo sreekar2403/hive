@@ -45,6 +45,7 @@ import taskRoutes from "./routes/tasks";
 import statsRoutes from "./routes/stats";
 import updateRoutes, { startUpdateWatcher } from "./routes/updates";
 import attachmentRoutes from "./routes/attachments";
+import routingRoutes from "./routes/routing";
 import { startCronRunner } from "./scheduler/cronRunner";
 import { recoverInterruptedRuns } from "./workflows/executor";
 import eventsRouter, { broadcast } from "./routes/events";
@@ -395,6 +396,9 @@ class HiveServer {
 
     // Kanban task board
     app.use("/api/v1/tasks", taskRoutes);
+
+    // Where a prompt would be routed — computed without a model
+    app.use("/api/v1/routing", routingRoutes);
 
     // Dashboard observability: daily activity heatmap + growth stats
     app.use("/api/v1/stats", statsRoutes);
