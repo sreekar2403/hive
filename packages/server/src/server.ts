@@ -57,6 +57,7 @@ import {
 } from "./chatSessions";
 import { registerTaskSession } from "./telemetry";
 import { assertBindingIsSafe, authMiddleware, corsOptions } from "./auth";
+import { apiVersionShim } from "./apiVersion";
 import { getDb } from "./db/database";
 import { getConfigPath } from "./config";
 import { runGit } from "./branches";
@@ -151,10 +152,7 @@ class HiveServer {
     // clients and MCP clients keep working after the versioned mount.
     // Placed before auth so unauthenticated callers are redirected rather
     // than rejected with 401.
-    app.use("/api", (req, res) => {
-      if (req.path.startsWith("/api/v1")) return;
-      res.redirect(308, req.originalUrl.replace(/^\/api/, "/api/v1"));
-    });
+    app.use("/api", apiVersionShim);
     app.use(authMiddleware(this.config));
     app.use(express.static(publicDir));
 
