@@ -95,11 +95,11 @@ every friday at 5pm ship the release notes
 
 ## The keys
 
-| Key | What it does |
-|---|---|
-| **Enter** | Creates the card — if the card is complete. Otherwise sends the message. |
-| **Shift+Enter** | Always a new line. |
-| **Escape** | Always puts the sentence back to plain text. The card goes; the words stay. |
+| Key             | What it does                                                                |
+| --------------- | --------------------------------------------------------------------------- |
+| **Enter**       | Creates the card — if the card is complete. Otherwise sends the message.    |
+| **Shift+Enter** | Always a new line.                                                          |
+| **Escape**      | Always puts the sentence back to plain text. The card goes; the words stay. |
 
 A schedule is only complete once it has a real cron expression, so a
 sentence the parser cannot read ("every 2 days at 9am") shows a card that
@@ -117,7 +117,7 @@ sentence, and comes back when the words become a different sentence.
 
 Press **Cmd+K** (or Ctrl+K) anywhere.
 
-A bar opens: *"Say what you want in one line. Enter creates it."* It has
+A bar opens: _"Say what you want in one line. Enter creates it."_ It has
 the same intelligence as the composer, but there is no conversation
 attached — it makes things, it does not send messages.
 
@@ -145,16 +145,16 @@ the words do not say which one you mean.
 
 ## How it is wired
 
-| Piece | Where |
-|---|---|
-| What a sentence is | `packages/client/src/intent/classify.ts` |
-| What a sentence means as a cron | `packages/client/src/intent/nlToCron.ts` |
-| The card draft | `packages/client/src/intent/draft.ts` |
-| Enter / Escape / Shift+Enter | `packages/client/src/intent/state.ts` |
-| The routing badge | `packages/client/src/pages/chat/routingPreview.ts` |
-| The composer wiring | `packages/client/src/pages/ChatPage.tsx` |
-| The Cmd+K bar | `packages/client/src/components/QuickCreate.tsx` |
-| The server's run times | `GET /api/schedules/preview` |
+| Piece                           | Where                                              |
+| ------------------------------- | -------------------------------------------------- |
+| What a sentence is              | `packages/client/src/intent/classify.ts`           |
+| What a sentence means as a cron | `packages/client/src/intent/nlToCron.ts`           |
+| The card draft                  | `packages/client/src/intent/draft.ts`              |
+| Enter / Escape / Shift+Enter    | `packages/client/src/intent/state.ts`              |
+| The routing badge               | `packages/client/src/pages/chat/routingPreview.ts` |
+| The composer wiring             | `packages/client/src/pages/ChatPage.tsx`           |
+| The Cmd+K bar                   | `packages/client/src/components/QuickCreate.tsx`   |
+| The server's run times          | `GET /api/schedules/preview`                       |
 
 The classifier asks the parser what a recurrence is rather than keeping a
 second list of words. That is deliberate: two lists drift, and a drifted

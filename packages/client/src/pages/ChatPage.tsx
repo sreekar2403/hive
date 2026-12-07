@@ -536,9 +536,7 @@ export function ChatPage() {
                   // A dismissal belongs to one sentence. While the text is
                   // still that sentence the card stays down; once it is
                   // something else, the card is allowed to come back.
-                  setDismissed((current) =>
-                    dismissalAfterEdit(current, value),
-                  );
+                  setDismissed((current) => dismissalAfterEdit(current, value));
                   updateInput(value);
                 }}
                 onPaste={(e) => {

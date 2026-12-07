@@ -57,7 +57,10 @@ const DEFAULT_HOUR = 9;
 function everyDayAt(
   hour: number,
   name: string,
-): (m: RegExpMatchArray, time: ClockTime | null) => {
+): (
+  m: RegExpMatchArray,
+  time: ClockTime | null,
+) => {
   cron: string;
   label: string;
 } | null {
@@ -285,7 +288,10 @@ function titleFrom(text: string, consumed: string[]): string {
     /^\s*(remind me to|remind me|please|can you|i want to|i need to|set up|create|schedule|add)\s+/i,
     "",
   );
-  out = out.replace(/\s+/g, " ").replace(/^[\s,;:.-]+|[\s,;:.-]+$/g, "").trim();
+  out = out
+    .replace(/\s+/g, " ")
+    .replace(/^[\s,;:.-]+|[\s,;:.-]+$/g, "")
+    .trim();
   if (out.length > 80) return `${out.slice(0, 79)}…`;
   return out;
 }
@@ -313,7 +319,7 @@ export function parseSchedule(text: string): ScheduleDraft | null {
     const built = rule.build(match, time);
     if (!built) continue;
     // Only take the time out of the title when the answer used it.
-    const timeSpan = rule.usesTime === false ? "" : time?.span ?? "";
+    const timeSpan = rule.usesTime === false ? "" : (time?.span ?? "");
     const title = titleFrom(trimmed, [match[0], timeSpan]);
     return {
       cron: built.cron,

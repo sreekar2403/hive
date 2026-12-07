@@ -11,9 +11,7 @@ import {
 } from "../intent/quickCreate";
 import { ScheduleCard } from "../intent/cards/ScheduleCard";
 import { TaskCard } from "../intent/cards/TaskCard";
-import {
-  autoLayout,
-} from "../pages/workflow/autoLayout";
+import { autoLayout } from "../pages/workflow/autoLayout";
 import {
   createWorkflow,
   sanitizeEdges,
@@ -83,10 +81,7 @@ export function QuickCreate() {
   }, [open]);
 
   // What the words mean, and what they would become.
-  const resolved = useMemo(
-    () => resolveQuickCreate(text, mode),
-    [mode, text],
-  );
+  const resolved = useMemo(() => resolveQuickCreate(text, mode), [mode, text]);
 
   const draft = useMemo(
     () => quickDraft(text, resolved, cronEdit),

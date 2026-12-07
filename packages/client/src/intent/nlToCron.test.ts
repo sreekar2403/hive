@@ -57,7 +57,9 @@ describe("parseSchedule", () => {
   });
 
   it("reads a night without a time as late in the evening", () => {
-    expect(parseSchedule("every night rebuild the docs")?.cron).toBe("0 23 * * *");
+    expect(parseSchedule("every night rebuild the docs")?.cron).toBe(
+      "0 23 * * *",
+    );
     expect(parseSchedule("every morning write the digest")?.cron).toBe(
       "0 9 * * *",
     );
@@ -78,7 +80,9 @@ describe("parseSchedule", () => {
 
   it("reads a weekly schedule", () => {
     expect(parseSchedule("every friday at 5pm")?.cron).toBe("0 17 * * 5");
-    expect(parseSchedule("every week on friday at 5pm")?.cron).toBe("0 17 * * 5");
+    expect(parseSchedule("every week on friday at 5pm")?.cron).toBe(
+      "0 17 * * 5",
+    );
   });
 
   it("reads a monthly schedule", () => {

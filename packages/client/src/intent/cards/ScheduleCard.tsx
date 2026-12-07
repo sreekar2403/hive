@@ -39,9 +39,10 @@ export function ScheduleCard({
   dismissLabel?: string;
 }) {
   const [preview, setPreview] = useState<Preview | null>(null);
-  const [failure, setFailure] = useState<{ cron: string; error: string } | null>(
-    null,
-  );
+  const [failure, setFailure] = useState<{
+    cron: string;
+    error: string;
+  } | null>(null);
 
   const expression = cron.trim();
 
@@ -63,9 +64,7 @@ export function ScheduleCard({
         setFailure({
           cron: expression,
           error:
-            err instanceof Error
-              ? err.message
-              : "That schedule will not run.",
+            err instanceof Error ? err.message : "That schedule will not run.",
         });
       }
     }, 400);

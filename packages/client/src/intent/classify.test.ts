@@ -29,9 +29,9 @@ describe("classifyIntent", () => {
   });
 
   it("reads a graph of steps as a workflow", () => {
-    expect(classifyIntent("make a workflow that reviews every pull request")).toBe(
-      "workflow",
-    );
+    expect(
+      classifyIntent("make a workflow that reviews every pull request"),
+    ).toBe("workflow");
   });
 
   it("leaves ordinary work as a chat message", () => {

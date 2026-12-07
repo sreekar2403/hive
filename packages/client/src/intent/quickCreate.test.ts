@@ -18,7 +18,10 @@ describe("resolveQuickCreate", () => {
 
   it("reads a graph of steps as a workflow", () => {
     expect(
-      resolveQuickCreate("make a workflow that reviews every pull request", "auto"),
+      resolveQuickCreate(
+        "make a workflow that reviews every pull request",
+        "auto",
+      ),
     ).toBe("workflow");
   });
 
