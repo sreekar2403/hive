@@ -108,12 +108,15 @@ export function startHiveServer(
     command?: HiveServerCommand;
     timeoutMs?: number;
     spawnFn?: typeof spawn;
+    /** Extra environment for the CLI, and so for the server it starts. */
+    env?: NodeJS.ProcessEnv;
   } = {},
 ): Promise<HiveServer> {
   const {
     command = hiveServerCommand(),
     timeoutMs = START_TIMEOUT_MS,
     spawnFn = spawn,
+    env,
   } = options;
 
   return new Promise<HiveServer>((resolve, reject) => {
@@ -121,6 +124,7 @@ export function startHiveServer(
     try {
       child = spawnFn(command.command, command.args, {
         ...command.options,
+        env: { ...process.env, ...env },
         stdio: ["ignore", "pipe", "pipe"],
         windowsHide: true,
       });

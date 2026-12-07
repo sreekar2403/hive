@@ -4,6 +4,7 @@ on:
     tags: ["v*"]
 permissions:
   contents: write
+
 jobs:
   release:
     runs-on: ubuntu-latest
@@ -21,3 +22,47 @@ jobs:
         with:
           generate_release_notes: true
           files: release/**/*
+
+  # The installed desktop app.
+  #
+  # It is built on Linux, not on a Windows runner: electron-builder
+  # extracts its signing tools with symlinks, and a Windows runner cannot
+  # create them without privileges it does not have.
+  desktop:
+    needs: release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with: { version: 9.12.0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+
+      # The version comes from the tag, not from a file somebody has to
+      # remember to bump. electron-updater compares the app's own version
+      # against the release's, and a mismatch means an app that never
+      # notices an update.
+      - name: Work out the version
+        id: version
+        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Build the client
+        run: pnpm --filter @hive/client run build
+      - name: Compile the desktop shell
+        run: pnpm --filter @hive/client run electron:compile
+      - name: Build the installer
+        run: >-
+          pnpm --filter @hive/client exec electron-builder --win nsis
+          --config.extraMetadata.version=${{ steps.version.outputs.version }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # `latest.yml` is what electron-updater reads. Without it the app
+      # can install an update but will never know one exists.
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            packages/client/release/*.exe
+            packages/client/release/latest*.yml
+          fail_on_unmatched_files: false

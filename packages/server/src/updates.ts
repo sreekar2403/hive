@@ -61,6 +61,18 @@ export const DEFAULT_TTL_MS = 6 * 60 * 60 * 1000;
 
 const USER_AGENT = "hive-update-check";
 
+/**
+ * Whether this server is running under the installed desktop app.
+ *
+ * The installed app updates itself through `electron-updater`, and the
+ * honest advice there is "restart to install", not "git pull". The
+ * checkout's notice has to stay quiet so the two do not both shout at
+ * the same person.
+ */
+export function isInstalledApp(): boolean {
+  return process.env.HIVE_INSTALLED_APP === "1";
+}
+
 /* ------------------------------------------------------------------ */
 /* Local side                                                          */
 /* ------------------------------------------------------------------ */
@@ -237,6 +249,10 @@ export async function checkForUpdate(
     command: upgradeCommand(local),
     error: null,
   };
+
+  // The installed app owns this question. It can replace itself; telling
+  // somebody to `git pull` inside an installed copy would be nonsense.
+  if (isInstalledApp()) return base;
 
   if (!repo) return { ...base, error: "No GitHub remote to check against." };
   if (typeof doFetch !== "function") {

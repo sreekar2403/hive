@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { createRequire } from "node:module";
 import http from "node:http";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import {
   LISTENING_PREFIX,
   serverUrl,
@@ -14,13 +17,16 @@ const {
   SERVER_MODE_PREFIX,
   SERVER_MODE_STARTED,
   findFreePort,
+  forgetRuntimeEntries,
   hiveIsListening,
   isHiveUi,
   isMachineLine,
   liveEntries,
   parseListeningLine,
   parseServerMode,
+  readRuntimeFile,
   runtimeFilePath,
+  writeRuntimeFile,
 } = require("./net.js");
 
 /** A server that answers like something, on a free port. */
@@ -119,6 +125,50 @@ describe("liveEntries", () => {
     expect(liveEntries(null)).toEqual([]);
     expect(liveEntries({})).toEqual([]);
     expect(liveEntries({ processes: "nonsense" })).toEqual([]);
+  });
+});
+
+describe("forgetRuntimeEntries", () => {
+  it("forgets only the pids it was given", () => {
+    const file = path.join(
+      fs.mkdtempSync(path.join(os.tmpdir(), "hive-record-")),
+      "runtime.json",
+    );
+    writeRuntimeFile(file, {
+      root: "C:\\one\\hive",
+      processes: [
+        { name: "hive", pid: 111, port: null },
+        { name: "server", pid: 222, port: 3001 },
+      ],
+    });
+
+    forgetRuntimeEntries(file, [111]);
+
+    const record = readRuntimeFile(file);
+    expect(record.processes.map((entry) => entry.pid)).toEqual([222]);
+  });
+
+  it("removes the record when nothing of anybody's is left", () => {
+    const file = path.join(
+      fs.mkdtempSync(path.join(os.tmpdir(), "hive-record-")),
+      "runtime.json",
+    );
+    writeRuntimeFile(file, {
+      root: "C:\\one\\hive",
+      processes: [{ name: "hive", pid: 111, port: null }],
+    });
+
+    forgetRuntimeEntries(file, [111]);
+
+    expect(fs.existsSync(file)).toBe(false);
+  });
+
+  it("does nothing when there is no record", () => {
+    const file = path.join(
+      fs.mkdtempSync(path.join(os.tmpdir(), "hive-record-")),
+      "runtime.json",
+    );
+    expect(() => forgetRuntimeEntries(file, [111])).not.toThrow();
   });
 });
 

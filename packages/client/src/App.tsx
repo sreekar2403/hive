@@ -3,6 +3,7 @@ import { HashRouter, Routes, Route, Outlet } from "react-router-dom";
 import { Sidebar } from "./components/Sidebar";
 import { TopBar } from "./components/TopBar";
 import { SetupDialog } from "./components/SetupDialog";
+import { AppUpdateNotice } from "./components/AppUpdateNotice";
 import { ThemeProvider } from "./themes";
 import { ProjectProvider } from "./state/ProjectContext";
 import { ChatProvider } from "./state/ChatContext";
@@ -55,6 +56,9 @@ function App() {
       {/* First run only: asks which model routes, then seeds soul.md.
           Mounted above the router so it appears whichever page you land on. */}
       <SetupDialog />
+      {/* The installed app's own update notice. Mounted above the router
+          so it appears wherever you are when an update lands. */}
+      <AppUpdateNotice />
       <ProjectProvider>
         {/* Chat and Logs state is deliberately mounted above the router:
             a task keeps running — and its log tail keeps filling — while
