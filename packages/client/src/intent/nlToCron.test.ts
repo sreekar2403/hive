@@ -1,0 +1,91 @@
+import { describe, expect, it } from "vitest";
+import { findTime, parseSchedule } from "./nlToCron";
+
+/**
+ * The schedule parser, which decides what a sentence means as a cron
+ * expression.
+ *
+ * Every answer here is a fixed string, not a model's guess: a schedule that
+ * fires at the wrong time is worse than no schedule at all.
+ */
+
+describe("findTime", () => {
+  it("reads a 12-hour clock", () => {
+    expect(findTime("at 9am")).toMatchObject({ hour: 9, minute: 0 });
+    expect(findTime("at 11pm")).toMatchObject({ hour: 23, minute: 0 });
+    expect(findTime("at 12am")).toMatchObject({ hour: 0, minute: 0 });
+    expect(findTime("at 12pm")).toMatchObject({ hour: 12, minute: 0 });
+  });
+
+  it("reads a 24-hour clock", () => {
+    expect(findTime("at 18:00")).toMatchObject({ hour: 18, minute: 0 });
+    expect(findTime("at 6:30 pm")).toMatchObject({ hour: 18, minute: 30 });
+  });
+
+  it("reads the named hours", () => {
+    expect(findTime("at noon")).toMatchObject({ hour: 12, minute: 0 });
+    expect(findTime("at midnight")).toMatchObject({ hour: 0, minute: 0 });
+  });
+
+  it("does not mistake a number of minutes for an hour", () => {
+    expect(findTime("every 15 minutes")).toBeNull();
+    expect(findTime("every 3 hours")).toBeNull();
+  });
+});
+
+describe("parseSchedule", () => {
+  it("reads a daily schedule", () => {
+    const draft = parseSchedule("every day at 9am run the report");
+    expect(draft?.cron).toBe("0 9 * * *");
+    expect(draft?.title).toBe("run the report");
+  });
+
+  it("reads a weekday schedule", () => {
+    expect(parseSchedule("every weekday at 18:00")?.cron).toBe("0 18 * * 1-5");
+  });
+
+  it("reads a schedule that repeats every few minutes", () => {
+    expect(parseSchedule("every 15 minutes")?.cron).toBe("*/15 * * * *");
+  });
+
+  it("reads a nightly schedule", () => {
+    expect(parseSchedule("nightly at 11pm")?.cron).toBe("0 23 * * *");
+  });
+
+  it("reads a weekly schedule", () => {
+    expect(parseSchedule("every friday at 5pm")?.cron).toBe("0 17 * * 5");
+    expect(parseSchedule("every week on friday at 5pm")?.cron).toBe("0 17 * * 5");
+  });
+
+  it("reads a monthly schedule", () => {
+    expect(parseSchedule("every month at 8am")?.cron).toBe("0 8 1 * *");
+  });
+
+  it("reads an hourly schedule", () => {
+    expect(parseSchedule("every hour")?.cron).toBe("0 * * * *");
+    expect(parseSchedule("every 2 hours")?.cron).toBe("0 */2 * * *");
+  });
+
+  it("falls back to nine in the morning when no time is given", () => {
+    expect(parseSchedule("run the report every day")?.cron).toBe("0 9 * * *");
+  });
+
+  it("keeps the rest of the sentence as the title", () => {
+    expect(parseSchedule("every day at 9am publish the changelog")?.title).toBe(
+      "publish the changelog",
+    );
+  });
+
+  it("names the schedule after the pattern when nothing else is left", () => {
+    expect(parseSchedule("every 15 minutes")?.title).toBe("Every 15 minutes");
+  });
+
+  it("declines a sentence with no recurrence in it", () => {
+    expect(parseSchedule("write unit tests for the router")).toBeNull();
+    expect(parseSchedule("the weekly report is broken")).toBeNull();
+  });
+
+  it("declines a recurrence it cannot express", () => {
+    expect(parseSchedule("every fortnight at 9am")).toBeNull();
+  });
+});

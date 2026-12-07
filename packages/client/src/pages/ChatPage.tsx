@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -33,6 +34,10 @@ import { useLogs } from "../state/LogsContext";
 import { useProjects } from "../state/ProjectContext";
 import { ModelPicker } from "./chat/ModelPicker";
 import { useRoutingPreview } from "./chat/routingPreview";
+import { draftFor, isCronShaped, type CardDraft } from "../intent/draft";
+import { keyAction } from "../intent/state";
+import { ScheduleCard } from "../intent/cards/ScheduleCard";
+import { TaskCard } from "../intent/cards/TaskCard";
 import { HARNESS_LABELS, type HarnessId } from "./settings/types";
 import { ActivityTrail } from "./chat/ActivityTrail";
 import { SoulSuggestions } from "./chat/SoulSuggestions";
@@ -140,6 +145,66 @@ export function ChatPage() {
     activeProjectId,
     selection === "",
   );
+
+  /* ------------------------------------------------------------------ */
+  /* The card the sentence is asking for                                 */
+  /* ------------------------------------------------------------------ */
+
+  // What the text says it wants, before the user has touched anything.
+  const baseDraft = useMemo(() => draftFor(input), [input]);
+  // A cron expression the user has typed by hand, for the sentence it was
+  // typed against. Editing the sentence drops it.
+  const [cronEdit, setCronEdit] = useState<{
+    for: string;
+    cron: string;
+  } | null>(null);
+  // The sentence the user has dismissed with Escape.
+  const [dismissed, setDismissed] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [cardNotice, setCardNotice] = useState<string | null>(null);
+  const [cardError, setCardError] = useState<string | null>(null);
+
+  const draft = useMemo<CardDraft | null>(() => {
+    if (!baseDraft || dismissed === input) return null;
+    if (baseDraft.intent !== "schedule" || cronEdit?.for !== input) {
+      return baseDraft;
+    }
+    const cron = cronEdit.cron.trim();
+    return { ...baseDraft, cron, committed: isCronShaped(cron) };
+  }, [baseDraft, cronEdit, dismissed, input]);
+
+  const createCard = useCallback(async () => {
+    if (!draft || creating) return;
+    setCreating(true);
+    setCardError(null);
+    setCardNotice(null);
+    try {
+      if (draft.intent === "schedule") {
+        await API.post("/api/schedules", {
+          name: draft.title,
+          cron_expression: draft.cron,
+          project_id: activeProjectId,
+        });
+        setCardNotice(`Schedule “${draft.title}” created.`);
+      } else {
+        if (!activeProjectId) throw new Error("Pick a project first.");
+        await API.post("/api/tasks", {
+          projectId: activeProjectId,
+          prompt: draft.title,
+        });
+        setCardNotice(`Task “${draft.title}” added to the board.`);
+      }
+      updateInput("");
+      setCronEdit(null);
+      setDismissed(null);
+    } catch (err) {
+      setCardError(
+        err instanceof Error ? err.message : "That card could not be made.",
+      );
+    } finally {
+      setCreating(false);
+    }
+  }, [draft, creating, activeProjectId, updateInput]);
 
   const submit = useCallback(() => {
     // An image on its own is a message — "what is wrong here?" with a
@@ -382,6 +447,41 @@ export function ChatPage() {
               <p className="text-[12px] text-danger">{files.error}</p>
             ) : null}
 
+            {cardNotice ? (
+              <p className="text-[12px] text-ok">{cardNotice}</p>
+            ) : null}
+            {cardError ? (
+              <p className="text-[12px] text-danger">{cardError}</p>
+            ) : null}
+
+            {/* The card the sentence is asking for. It sits above the
+                composer rather than replacing it: the text, the
+                attachments and Enter all keep working. */}
+            {draft ? (
+              draft.intent === "schedule" ? (
+                <ScheduleCard
+                  title={draft.title}
+                  cron={draft.cron}
+                  label={draft.label}
+                  committed={draft.committed}
+                  onCronChange={(cron) => setCronEdit({ for: input, cron })}
+                  onCreate={() => void createCard()}
+                  onDismiss={() => setDismissed(input)}
+                  creating={creating}
+                />
+              ) : (
+                <TaskCard
+                  title={draft.title}
+                  onCreate={() => void createCard()}
+                  onDismiss={() => setDismissed(input)}
+                  creating={creating}
+                  disabledReason={
+                    activeProjectId ? null : "Pick a project first"
+                  }
+                />
+              )
+            ) : null}
+
             <div
               className={cn(
                 "flex items-end gap-2 rounded-md transition-colors",
@@ -425,7 +525,11 @@ export function ChatPage() {
               <Textarea
                 rows={2}
                 value={input}
-                onChange={(e) => updateInput(e.target.value)}
+                onChange={(e) => {
+                  setCardNotice(null);
+                  setCardError(null);
+                  updateInput(e.target.value);
+                }}
                 onPaste={(e) => {
                   // A pasted screenshot is the single most common way an
                   // image gets attached, and it arrives as a clipboard file.
@@ -435,10 +539,19 @@ export function ChatPage() {
                   void files.add(pasted);
                 }}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey) {
-                    e.preventDefault();
-                    submit();
+                  const action = keyAction(e.key, e.shiftKey, draft);
+                  if (action === "none" || action === "newline") return;
+                  e.preventDefault();
+                  if (action === "revert") {
+                    // Back to plain text: the sentence stays, the card goes.
+                    setDismissed(input);
+                    return;
                   }
+                  if (action === "create") {
+                    void createCard();
+                    return;
+                  }
+                  submit();
                 }}
                 placeholder={
                   dragging
