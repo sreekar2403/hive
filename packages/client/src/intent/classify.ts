@@ -12,7 +12,7 @@ export type Intent = "chat" | "schedule" | "task" | "workflow";
 
 /** "every 15 minutes", "every weekday", "every friday" — an explicit recurrence. */
 const EXPLICIT_RECURRENCE =
-  /\bevery\s+(?:\d+\s+)?(?:minutes?|hours?|days?|weekdays?|weekends?|weeks?|months?|years?)\b/i;
+  /\bevery\s+(?:\d+\s+)?(?:minutes?|hours?|days?|weekdays?|weekends?|weeks?|months?|years?|nights?|mornings?|evenings?|afternoons?)\b/i;
 
 /**
  * "daily", "nightly", "weekly" — only a recurrence when a time says when.

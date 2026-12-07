@@ -26,6 +26,7 @@ export function ScheduleCard({
   onCreate,
   onDismiss,
   creating,
+  dismissLabel = "Keep this as a message",
 }: {
   title: string;
   cron: string;
@@ -35,6 +36,7 @@ export function ScheduleCard({
   onCreate: () => void;
   onDismiss: () => void;
   creating: boolean;
+  dismissLabel?: string;
 }) {
   const [preview, setPreview] = useState<Preview | null>(null);
   const [failure, setFailure] = useState<{ cron: string; error: string } | null>(
@@ -88,8 +90,8 @@ export function ScheduleCard({
         <IconButton
           size="sm"
           onClick={onDismiss}
-          aria-label="Keep this as a message"
-          title="Keep this as a message"
+          aria-label={dismissLabel}
+          title={dismissLabel}
         >
           <X className="size-3.5" />
         </IconButton>

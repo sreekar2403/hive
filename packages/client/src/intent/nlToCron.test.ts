@@ -52,6 +52,30 @@ describe("parseSchedule", () => {
     expect(parseSchedule("nightly at 11pm")?.cron).toBe("0 23 * * *");
   });
 
+  it("lets a stated time beat the word nightly", () => {
+    expect(parseSchedule("nightly at 9pm")?.cron).toBe("0 21 * * *");
+  });
+
+  it("reads a night without a time as late in the evening", () => {
+    expect(parseSchedule("every night rebuild the docs")?.cron).toBe("0 23 * * *");
+    expect(parseSchedule("every morning write the digest")?.cron).toBe(
+      "0 9 * * *",
+    );
+    expect(parseSchedule("every evening tidy the inbox")?.cron).toBe(
+      "0 18 * * *",
+    );
+  });
+
+  it("does not read a bare nightly as a recurrence", () => {
+    expect(parseSchedule("nightly rebuild the docs")).toBeNull();
+  });
+
+  it("keeps a time the cadence cannot use", () => {
+    const draft = parseSchedule("every 15 minutes at 9am run the report");
+    expect(draft?.cron).toBe("*/15 * * * *");
+    expect(draft?.title).toBe("at 9am run the report");
+  });
+
   it("reads a weekly schedule", () => {
     expect(parseSchedule("every friday at 5pm")?.cron).toBe("0 17 * * 5");
     expect(parseSchedule("every week on friday at 5pm")?.cron).toBe("0 17 * * 5");

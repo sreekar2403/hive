@@ -21,6 +21,8 @@ export interface RoutePreview {
 }
 
 export interface PreviewState {
+  /** The prompt the answers belong to. */
+  text: string | null;
   /** The answer on screen. */
   shown: RoutePreview | null;
   /** A challenger that has won once and needs a second win to take over. */
@@ -34,6 +36,19 @@ const MIN_CHARS = 4;
 const DEBOUNCE_MS = 500;
 
 /**
+ * Whether two prompts are the same one being edited.
+ *
+ * Typing grows a prompt and deleting shrinks it, so a prompt that is a
+ * prefix of the other is the same sentence at a different moment. Anything
+ * else is a different sentence — the badge was hidden while the composer
+ * was empty, so nothing on screen is out of date when a new one starts.
+ */
+export function samePrompt(a: string | null, b: string): boolean {
+  if (a === null) return false;
+  return a.startsWith(b) || b.startsWith(a);
+}
+
+/**
  * The calm-UI rule: a new answer only replaces the one on screen once it
  * has won twice in a row.
  *
@@ -42,18 +57,24 @@ const DEBOUNCE_MS = 500;
  * feel deliberate and short enough to still feel live.
  */
 export function nextPreview(
-  shown: RoutePreview | null,
-  candidate: RoutePreview | null,
+  state: PreviewState,
   incoming: RoutePreview,
+  text: string,
 ): PreviewState {
-  if (!shown) return { shown: incoming, candidate: null };
+  // A different prompt starts from a clean slate.
+  if (!samePrompt(state.text, text)) {
+    return { text, shown: incoming, candidate: null };
+  }
+
+  const shown = state.shown;
+  if (!shown) return { text, shown: incoming, candidate: null };
   if (incoming.harness === shown.harness) {
-    return { shown: incoming, candidate: null };
+    return { text, shown: incoming, candidate: null };
   }
-  if (candidate && candidate.harness === incoming.harness) {
-    return { shown: incoming, candidate: null };
+  if (state.candidate && state.candidate.harness === incoming.harness) {
+    return { text, shown: incoming, candidate: null };
   }
-  return { shown, candidate: incoming };
+  return { text, shown, candidate: incoming };
 }
 
 /**
@@ -68,6 +89,7 @@ export function useRoutingPreview(
   enabled: boolean,
 ): RoutePreview | null {
   const [state, setState] = useState<PreviewState>({
+    text: null,
     shown: null,
     candidate: null,
   });
@@ -86,9 +108,7 @@ export function useRoutingPreview(
           { prompt: text, projectId },
           { signal: controller.signal },
         );
-        setState((current) =>
-          nextPreview(current.shown, current.candidate, incoming),
-        );
+        setState((current) => nextPreview(current, incoming, text));
       } catch {
         // A preview that failed is not worth a badge, and the next pause
         // will ask again anyway.

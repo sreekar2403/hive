@@ -49,6 +49,27 @@ const DAY_WORDS = Object.keys(DAY_NAMES).join("|");
 /** The hour a recurrence falls back to when the sentence does not say. */
 const DEFAULT_HOUR = 9;
 
+/**
+ * A daily rule at a fixed hour — "every morning", "every night".
+ *
+ * The hour is only the fallback: a time in the sentence always wins.
+ */
+function everyDayAt(
+  hour: number,
+  name: string,
+): (m: RegExpMatchArray, time: ClockTime | null) => {
+  cron: string;
+  label: string;
+} | null {
+  return (_m, time) => {
+    const t = time ?? { hour, minute: 0, span: "" };
+    return {
+      cron: `${t.minute} ${t.hour} * * *`,
+      label: `${name} at ${formatTime(t)}`,
+    };
+  };
+}
+
 function pad(n: number): string {
   return n.toString().padStart(2, "0");
 }
@@ -110,6 +131,15 @@ export function findTime(text: string): ClockTime | null {
 
 interface Rule {
   pattern: RegExp;
+  /**
+   * Whether the answer depends on the time in the sentence.
+   *
+   * A rule that ignores the time leaves the time's words in the title,
+   * rather than quietly swallowing them: "every 15 minutes at 9am" has a
+   * cadence the hour cannot narrow, and dropping "at 9am" would lose
+   * something the person wrote.
+   */
+  usesTime?: false;
   build: (
     match: RegExpMatchArray,
     time: ClockTime | null,
@@ -120,6 +150,7 @@ interface Rule {
 const RULES: Rule[] = [
   {
     pattern: /\bevery\s+(?:(\d+)\s+)?minutes?\b/i,
+    usesTime: false,
     build: (m) => {
       const n = m[1] ? Number(m[1]) : 1;
       if (n < 1 || n > 59) return null;
@@ -131,6 +162,7 @@ const RULES: Rule[] = [
   },
   {
     pattern: /\bevery\s+(?:(\d+)\s+)?hours?\b/i,
+    usesTime: false,
     build: (m) => {
       const n = m[1] ? Number(m[1]) : 1;
       if (n < 1 || n > 23) return null;
@@ -203,12 +235,27 @@ const RULES: Rule[] = [
     },
   },
   {
-    pattern: /\bnightly\b/i,
-    build: (_m, time) => {
+    pattern: /\bevery\s+morning\b/i,
+    build: everyDayAt(DEFAULT_HOUR, "Every morning"),
+  },
+  {
+    pattern: /\bevery\s+afternoon\b/i,
+    build: everyDayAt(14, "Every afternoon"),
+  },
+  {
+    pattern: /\bevery\s+evening\b/i,
+    build: everyDayAt(18, "Every evening"),
+  },
+  {
+    // "every night" says late by itself; "nightly" is an adverb for the
+    // same thing, and needs a time of its own to say which night.
+    pattern: /\bevery\s+night\b|\bnightly\b/i,
+    build: (m, time) => {
       const t = time ?? { hour: 23, minute: 0, span: "" };
+      const name = /nightly/i.test(m[0]) ? "Nightly" : "Every night";
       return {
         cron: `${t.minute} ${t.hour} * * *`,
-        label: `Nightly at ${formatTime(t)}`,
+        label: `${name} at ${formatTime(t)}`,
       };
     },
   },
@@ -262,7 +309,9 @@ export function parseSchedule(text: string): ScheduleDraft | null {
     if (!explicit && !time) continue;
     const built = rule.build(match, time);
     if (!built) continue;
-    const title = titleFrom(trimmed, [match[0], time?.span ?? ""]);
+    // Only take the time out of the title when the answer used it.
+    const timeSpan = rule.usesTime === false ? "" : time?.span ?? "";
+    const title = titleFrom(trimmed, [match[0], timeSpan]);
     return {
       cron: built.cron,
       label: built.label,

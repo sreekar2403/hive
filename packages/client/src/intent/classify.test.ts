@@ -14,6 +14,9 @@ describe("classifyIntent", () => {
   it("reads a recurring request as a schedule", () => {
     expect(classifyIntent("every day at 9am run the report")).toBe("schedule");
     expect(classifyIntent("nightly at 11pm rebuild the docs")).toBe("schedule");
+    expect(classifyIntent("every night at 11pm rebuild the docs")).toBe(
+      "schedule",
+    );
     expect(classifyIntent("schedule the weekly deploy")).toBe("schedule");
   });
 
@@ -36,6 +39,7 @@ describe("classifyIntent", () => {
     expect(classifyIntent("explain how the loop engine retries")).toBe("chat");
     expect(classifyIntent("the weekly report is broken")).toBe("chat");
     expect(classifyIntent("it failed every time")).toBe("chat");
+    expect(classifyIntent("the nightly broadcast was late")).toBe("chat");
   });
 
   it("prefers the schedule reading when both could apply", () => {

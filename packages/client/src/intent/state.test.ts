@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { keyAction } from "./state";
+import { dismiss, dismissalAfterEdit, keyAction } from "./state";
 
 /**
  * The composer's key rules.
@@ -35,5 +35,35 @@ describe("keyAction", () => {
 
   it("leaves other keys alone", () => {
     expect(keyAction("a", false, null)).toBe("none");
+  });
+});
+
+describe("dismiss", () => {
+  it("remembers the sentence a card was dismissed from", () => {
+    expect(dismiss("every day at 9am run the report", true)).toBe(
+      "every day at 9am run the report",
+    );
+  });
+
+  it("remembers nothing when there was no card to dismiss", () => {
+    expect(dismiss("", false)).toBeNull();
+    expect(dismiss("write the tests", false)).toBeNull();
+  });
+});
+
+describe("dismissalAfterEdit", () => {
+  it("keeps the dismissal while the same sentence is being written", () => {
+    expect(
+      dismissalAfterEdit("every day at 9am", "every day at 9am run it"),
+    ).toBe("every day at 9am");
+  });
+
+  it("lets the card come back once the sentence is a different one", () => {
+    expect(dismissalAfterEdit("every day at 9am", "write the docs")).toBeNull();
+    expect(dismissalAfterEdit("every day at 9am", "")).toBeNull();
+  });
+
+  it("has nothing to keep when nothing was dismissed", () => {
+    expect(dismissalAfterEdit(null, "every day at 9am")).toBeNull();
   });
 });

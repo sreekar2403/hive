@@ -22,3 +22,29 @@ export function keyAction(
   if (card?.committed) return "create";
   return "send";
 }
+
+/**
+ * The sentence to remember when a card is dismissed.
+ *
+ * Only a card that is actually showing can be dismissed. Remembering an
+ * empty sentence would hide every card that followed it, because every
+ * sentence starts with nothing.
+ */
+export function dismiss(input: string, hasCard: boolean): string | null {
+  return hasCard ? input : null;
+}
+
+/**
+ * The dismissal that survives an edit to the text.
+ *
+ * A dismissal belongs to one sentence: while the text is still that
+ * sentence the card stays down, and once the text is something else the
+ * card is allowed to come back.
+ */
+export function dismissalAfterEdit(
+  current: string | null,
+  value: string,
+): string | null {
+  if (current === null) return null;
+  return value.startsWith(current) ? current : null;
+}

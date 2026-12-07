@@ -13,12 +13,14 @@ export function TaskCard({
   onDismiss,
   creating,
   disabledReason,
+  dismissLabel = "Keep this as a message",
 }: {
   title: string;
   onCreate: () => void;
   onDismiss: () => void;
   creating: boolean;
   disabledReason?: string | null;
+  dismissLabel?: string;
 }) {
   return (
     <div className="rounded-lg border border-line bg-surface-2 px-3 py-2.5 flex items-center gap-2">
@@ -40,8 +42,8 @@ export function TaskCard({
       <IconButton
         size="sm"
         onClick={onDismiss}
-        aria-label="Keep this as a message"
-        title="Keep this as a message"
+        aria-label={dismissLabel}
+        title={dismissLabel}
       >
         <X className="size-3.5" />
       </IconButton>

@@ -35,7 +35,7 @@ import { useProjects } from "../state/ProjectContext";
 import { ModelPicker } from "./chat/ModelPicker";
 import { useRoutingPreview } from "./chat/routingPreview";
 import { draftFor, isCronShaped, type CardDraft } from "../intent/draft";
-import { keyAction } from "../intent/state";
+import { keyAction, dismiss, dismissalAfterEdit } from "../intent/state";
 import { ScheduleCard } from "../intent/cards/ScheduleCard";
 import { TaskCard } from "../intent/cards/TaskCard";
 import { HARNESS_LABELS, type HarnessId } from "./settings/types";
@@ -165,7 +165,11 @@ export function ChatPage() {
   const [cardError, setCardError] = useState<string | null>(null);
 
   const draft = useMemo<CardDraft | null>(() => {
-    if (!baseDraft || dismissed === input) return null;
+    // Escape drops the card, and it stays dropped while the same sentence
+    // is being written — otherwise the next keystroke would bring it
+    // straight back and the key would have meant nothing.
+    const dismissedHere = dismissalAfterEdit(dismissed, input) !== null;
+    if (!baseDraft || dismissedHere) return null;
     if (baseDraft.intent !== "schedule" || cronEdit?.for !== input) {
       return baseDraft;
     }
@@ -526,9 +530,16 @@ export function ChatPage() {
                 rows={2}
                 value={input}
                 onChange={(e) => {
+                  const value = e.target.value;
                   setCardNotice(null);
                   setCardError(null);
-                  updateInput(e.target.value);
+                  // A dismissal belongs to one sentence. While the text is
+                  // still that sentence the card stays down; once it is
+                  // something else, the card is allowed to come back.
+                  setDismissed((current) =>
+                    dismissalAfterEdit(current, value),
+                  );
+                  updateInput(value);
                 }}
                 onPaste={(e) => {
                   // A pasted screenshot is the single most common way an
@@ -544,7 +555,10 @@ export function ChatPage() {
                   e.preventDefault();
                   if (action === "revert") {
                     // Back to plain text: the sentence stays, the card goes.
-                    setDismissed(input);
+                    // Only a card that is actually showing can be dismissed —
+                    // otherwise Escape in an empty composer would remember an
+                    // empty sentence and hide every card that followed.
+                    if (draft) setDismissed(dismiss(input, true));
                     return;
                   }
                   if (action === "create") {

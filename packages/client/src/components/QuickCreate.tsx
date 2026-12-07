@@ -55,17 +55,27 @@ export function QuickCreate() {
   const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  // Cmd+K anywhere opens the bar; Ctrl+K is the same key on Windows.
+  const close = useCallback(() => {
+    setOpen(false);
+    setText("");
+    setMode("auto");
+    setCronEdit(null);
+    setError(null);
+  }, []);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!e.metaKey && !e.ctrlKey) return;
       if (e.key.toLowerCase() !== "k") return;
       e.preventDefault();
-      setOpen((o) => !o);
+      // Closing goes through the same door as the X, so the bar never
+      // comes back holding the last thing that was typed in it.
+      if (open) close();
+      else setOpen(true);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [open, close]);
 
   useEffect(() => {
     if (!open) return;
@@ -82,14 +92,6 @@ export function QuickCreate() {
     () => quickDraft(text, resolved, cronEdit),
     [resolved, text, cronEdit],
   );
-
-  const close = useCallback(() => {
-    setOpen(false);
-    setText("");
-    setMode("auto");
-    setCronEdit(null);
-    setError(null);
-  }, []);
 
   const create = useCallback(async () => {
     if (busy) return;
@@ -117,7 +119,10 @@ export function QuickCreate() {
 
       if (!draft) return;
       if (draft.intent === "schedule") {
-        if (!draft.committed) return;
+        if (!draft.committed) {
+          setError("Give the schedule a cron expression first.");
+          return;
+        }
         await API.post("/api/schedules", {
           name: draft.title,
           cron_expression: draft.cron,
@@ -204,6 +209,7 @@ export function QuickCreate() {
               onCreate={() => void create()}
               onDismiss={close}
               creating={busy}
+              dismissLabel="Close"
             />
           ) : (
             <TaskCard
@@ -212,6 +218,7 @@ export function QuickCreate() {
               onDismiss={close}
               creating={busy}
               disabledReason={activeProjectId ? null : "Pick a project first"}
+              dismissLabel="Close"
             />
           )
         ) : (
