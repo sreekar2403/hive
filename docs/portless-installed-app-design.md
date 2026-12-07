@@ -19,7 +19,7 @@ therefore can only ever talk to `localhost:3001`, and every one of those
 numbers is a thing a person has to remember or override.
 
 **The launcher mistakes a stranger's app for Hive's UI.** `bin/hive.js`
-(`startUi`) treats *anything* listening on the UI port as "the UI is already
+(`startUi`) treats _anything_ listening on the UI port as "the UI is already
 running" and skips starting Vite; the Electron window then loads that port.
 On 2026-12-07 a Next.js dev server from an unrelated project was holding
 port 3000, and Hive's window showed it. `hive stop` has the same flaw in
@@ -60,7 +60,7 @@ installed app.
 
 ### 1.1 The server picks its own port
 
-`config.server.port` becomes the *preferred* port rather than the only one.
+`config.server.port` becomes the _preferred_ port rather than the only one.
 `HiveServer.start()` tries the preferred port, then the next twenty, then
 asks the OS for an ephemeral one. It never dies on `EADDRINUSE`.
 
@@ -77,7 +77,7 @@ terminal knows where it went.
 The human-readable line stays too (`Hive server running on …`), because that
 is what a person reads.
 
-*Why not "the launcher picks the port"?* Because then `pnpm dev:server` on
+_Why not "the launcher picks the port"?_ Because then `pnpm dev:server` on
 its own still dies on a busy port, and there would be two mechanisms. One
 mechanism, two consumers.
 
@@ -86,7 +86,7 @@ mechanism, two consumers.
 New module `packages/client/src/lib/apiBase.ts`:
 
 ```ts
-export function resolveApiBase(): string
+export function resolveApiBase(): string;
 ```
 
 Resolution order:
@@ -99,7 +99,7 @@ Resolution order:
 `API_BASE` becomes the result of that function instead of a constant. The
 current `http://localhost:3001` literal survives only as the last-resort
 fallback when nothing else is known, and it is no longer the port the app
-*depends* on.
+_depends_ on.
 
 ### 1.3 A stranger's app is never mistaken for Hive
 
@@ -187,7 +187,7 @@ split: a new `packages/server/src/start.ts` exports
 export async function startHiveServer(options?: {
   port?: number;
   cwd?: string;
-}): Promise<{ port: number; url: string; stop: () => void }>
+}): Promise<{ port: number; url: string; stop: () => void }>;
 ```
 
 and `index.ts` becomes a thin CLI wrapper around it.
@@ -218,11 +218,11 @@ There is no second process, no bundled `node.exe`, and no shell.
 `%ProgramFiles%` is read-only, so the app's data moves to the user's data
 directory:
 
-| What | Dev checkout | Installed app |
-|---|---|---|
-| `hive.config.json` | repo root | `%APPDATA%\Hive\hive.config.json` |
-| SQLite database | `storage/cache/hive.db` | `%APPDATA%\Hive\storage\cache\hive.db` |
-| shared-memory cache | `.hive-cache/` | `%APPDATA%\Hive\.hive-cache\` |
+| What                | Dev checkout            | Installed app                          |
+| ------------------- | ----------------------- | -------------------------------------- |
+| `hive.config.json`  | repo root               | `%APPDATA%\Hive\hive.config.json`      |
+| SQLite database     | `storage/cache/hive.db` | `%APPDATA%\Hive\storage\cache\hive.db` |
+| shared-memory cache | `.hive-cache/`          | `%APPDATA%\Hive\.hive-cache\`          |
 
 Two new environment overrides make this possible:
 
@@ -253,7 +253,10 @@ mid-task, and an app that restarts itself under a running agent is the same
 mistake the checkout update notice exists to avoid.
 
 **Publishing.** A GitHub Actions workflow builds the Windows installer on a
-tag and publishes it to the Releases page. The repo has no CI today.
+tag and publishes it to the Releases page. The repo already has CI
+(`.github/workflows/ci.yml`: lint, typecheck, Prettier, and a test matrix)
+and a tag-triggered release workflow (`.github/workflows/release.yml`);
+the installer build is added alongside them.
 
 **The checkout's update notice stays.** `packages/server/src/updates.ts`
 answers "is there a newer Hive?" for a checkout install, where the honest
@@ -266,15 +269,15 @@ suppressed there.
 
 ## Error handling
 
-| Situation | What the person sees |
-|---|---|
-| Preferred API port busy | Nothing. The server takes the next one and says which. |
-| Preferred UI port held by another app | Nothing. Vite starts on another port. |
-| The UI port is held by another *Hive* | "reusing the UI already on 3000". |
-| `hive` not on PATH (Phase 1 app) | "Hive's server could not be started — run `npm link` in your checkout." |
-| The server fails to start at all | The app shows the server's own error, not a blank window. |
-| The updater cannot reach GitHub | Nothing. An update check that breaks the app is worse than no check. |
-| A new version is ready | "Update ready — restart to install", with a button. |
+| Situation                             | What the person sees                                                    |
+| ------------------------------------- | ----------------------------------------------------------------------- |
+| Preferred API port busy               | Nothing. The server takes the next one and says which.                  |
+| Preferred UI port held by another app | Nothing. Vite starts on another port.                                   |
+| The UI port is held by another _Hive_ | "reusing the UI already on 3000".                                       |
+| `hive` not on PATH (Phase 1 app)      | "Hive's server could not be started — run `npm link` in your checkout." |
+| The server fails to start at all      | The app shows the server's own error, not a blank window.               |
+| The updater cannot reach GitHub       | Nothing. An update check that breaks the app is worse than no check.    |
+| A new version is ready                | "Update ready — restart to install", with a button.                     |
 
 ## Testing
 
@@ -293,13 +296,13 @@ suppressed there.
 
 ## Risks
 
-| Risk | Mitigation |
-|---|---|
-| The CommonJS switch breaks the dev server | `tsx` already runs it as CommonJS; the full suite and a live boot are checked before the switch lands. |
-| Native modules misbehave inside Electron | Verified N-API; the packaged-app check above boots the real thing. |
-| Auto-update installs a bad build | electron-updater's staged install plus GitHub Releases' manual publish gate. Differential download keeps it small. |
-| Two installs (checkout and app) drift | Separate data directories by design; each install reports its own version. |
-| The app grows large | The server's dependencies are the bulk. Measured, not guessed, before Phase 2 starts. |
+| Risk                                      | Mitigation                                                                                                         |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| The CommonJS switch breaks the dev server | `tsx` already runs it as CommonJS; the full suite and a live boot are checked before the switch lands.             |
+| Native modules misbehave inside Electron  | Verified N-API; the packaged-app check above boots the real thing.                                                 |
+| Auto-update installs a bad build          | electron-updater's staged install plus GitHub Releases' manual publish gate. Differential download keeps it small. |
+| Two installs (checkout and app) drift     | Separate data directories by design; each install reports its own version.                                         |
+| The app grows large                       | The server's dependencies are the bulk. Measured, not guessed, before Phase 2 starts.                              |
 
 ## Sequence
 
@@ -321,7 +324,7 @@ None blocking. Two defaults are recorded here rather than asked, and can be
 changed during implementation:
 
 - The app's data directory is `%APPDATA%\Hive` on Windows, `~/Library/Application
-  Support/Hive` on macOS, `~/.local/share/hive` on Linux — Electron's
+Support/Hive` on macOS, `~/.local/share/hive` on Linux — Electron's
   `app.getPath("userData")`.
 - The updater checks on launch and every six hours, matching the server's
   existing six-hour update-check interval.

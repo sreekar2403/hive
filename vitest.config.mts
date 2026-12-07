@@ -40,6 +40,15 @@ export default defineConfig({
           ],
         },
       },
+      {
+        // The desktop shell's own modules run in the main process, not in
+        // a browser: they spawn processes and talk to Node directly.
+        test: {
+          name: "electron",
+          environment: "node",
+          include: ["packages/client/electron/**/*.test.ts"],
+        },
+      },
     ],
   },
 });

@@ -6,8 +6,23 @@ import {
   nativeTheme,
 } from "electron";
 import * as path from "path";
+import { errorPageUrl } from "./errorPage";
+import { startHiveServer, type HiveServer } from "./server";
 
 let mainWindow: BrowserWindow | null = null;
+
+/**
+ * Where the Hive server is.
+ *
+ * In development the launcher starts the server and passes the address
+ * in. The installed app starts the server itself and learns the address
+ * from the CLI, so it cannot be known until then — which is why the
+ * renderer asks for it rather than having it baked in.
+ */
+let apiBase = "";
+
+/** The server this app started, if it started one. */
+let server: HiveServer | null = null;
 
 // Must match `build.appId` in package.json. Without it Windows falls back to
 // Electron's own AppUserModelID, so the shell groups the window under Electron
@@ -60,12 +75,31 @@ function createWindow() {
   }
 }
 
+/** Shows a page explaining why Hive could not start. */
+function showFailure(detail: string) {
+  const window = new BrowserWindow({
+    width: 720,
+    height: 480,
+    resizable: false,
+    webPreferences: { contextIsolation: true, nodeIntegration: false },
+    backgroundColor: "#0e1013",
+    icon: path.join(__dirname, "..", "icons", ICON_FILE),
+  });
+  window.loadURL(errorPageUrl("Hive could not start", detail));
+}
+
 if (process.platform === "win32") {
   app.setAppUserModelId(APP_ID);
 }
 
-app.whenReady().then(() => {
-  createWindow();
+app.whenReady().then(async () => {
+  // The renderer asks the main process where the server is. It has to be
+  // a synchronous answer: the client resolves its API base once, when the
+  // module loads, and everything downstream depends on that being right
+  // the first time.
+  ipcMain.on("hive:api-base", (event) => {
+    event.returnValue = apiBase;
+  });
 
   // Keep OS chrome (scrollbars, titlebar accents) on the app's resolved mode.
   // themeSource is global; the renderer sends on every resolved-mode change.
@@ -83,10 +117,29 @@ app.whenReady().then(() => {
   };
   globalShortcut.register("F12", toggleDevTools);
   globalShortcut.register("CommandOrControl+Shift+I", toggleDevTools);
+
+  if (process.env.NODE_ENV !== "development") {
+    // The installed app has no dev server and no fixed port: it starts
+    // Hive's server and follows it wherever it lands.
+    try {
+      server = await startHiveServer();
+      apiBase = server.url;
+    } catch (err) {
+      showFailure(err instanceof Error ? err.message : String(err));
+      return;
+    }
+  } else {
+    apiBase = process.env.HIVE_API_BASE ?? "";
+  }
+
+  createWindow();
 });
 
 app.on("will-quit", () => {
   globalShortcut.unregisterAll();
+  // Only a server this app started is ours to stop. One that was already
+  // running belongs to somebody else.
+  if (server?.mode === "started") server.stop();
 });
 
 app.on("window-all-closed", () => {

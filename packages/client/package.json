@@ -12,28 +12,27 @@
     "electron:dev": "pnpm run electron:compile && concurrently -k \"pnpm dev\" \"wait-on http://localhost:3000 && cross-env NODE_ENV=development electron .\"",
     "electron:build": "pnpm run build && pnpm run electron:compile && electron-builder"
   },
-  "dependencies": {
+  "dependencies": {},
+  "devDependencies": {
     "@fontsource-variable/archivo": "^5.3.0",
     "@fontsource/ibm-plex-mono": "^5.3.0",
+    "@tailwindcss/vite": "^4.3.3",
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^6.1.0",
     "@xyflow/react": "^12.11.3",
+    "concurrently": "^10.0.5",
+    "cross-env": "^10.1.0",
+    "electron": "^43.4.1",
+    "electron-builder": "^24.0.0",
     "lucide-react": "^0.460.0",
     "pixi.js": "^8.20.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "react-markdown": "^10.1.0",
     "react-router-dom": "^7.18.2",
-    "remark-gfm": "^4.0.1"
-  },
-  "devDependencies": {
-    "@tailwindcss/vite": "^4.3.3",
-    "@types/node": "^22.0.0",
-    "@types/react": "^19.0.0",
-    "@types/react-dom": "^19.0.0",
-    "@vitejs/plugin-react": "^6.1.0",
-    "concurrently": "^10.0.5",
-    "cross-env": "^10.1.0",
-    "electron": "^43.4.1",
-    "electron-builder": "^24.0.0",
+    "remark-gfm": "^4.0.1",
     "tailwindcss": "^4.3.3",
     "typescript": "^5.7.0",
     "vite": "^8.2.2",
@@ -54,6 +53,14 @@
       "target": "nsis",
       "icon": "electron/icons/icon.ico"
     },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Hive"
+    },
     "mac": {
       "target": "dmg",
       "icon": "electron/icons/icon.png"
@@ -61,6 +68,11 @@
     "linux": {
       "target": "AppImage",
       "icon": "electron/icons/icon.png"
+    },
+    "publish": {
+      "provider": "github",
+      "owner": "sreekar2403",
+      "repo": "hive"
     }
   }
 }

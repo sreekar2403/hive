@@ -44,9 +44,7 @@ describe("apiVersionShim", () => {
       redirect: "manual",
     });
     expect(res.status).toBe(308);
-    expect(res.headers.get("location")).toBe(
-      "/api/v1/schedules?projectId=abc",
-    );
+    expect(res.headers.get("location")).toBe("/api/v1/schedules?projectId=abc");
   });
 
   it("serves a versioned call without redirecting it", async () => {
