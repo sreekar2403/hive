@@ -43,7 +43,10 @@ function createWindow() {
 
   const isDev = process.env.NODE_ENV === "development";
   if (isDev) {
-    mainWindow.loadURL("http://localhost:3000");
+    // The launcher knows which port the UI dev server took; it moves when
+    // the port it prefers is busy. Hardcoding 3000 here is what put an
+    // unrelated application in Hive's window.
+    mainWindow.loadURL(process.env.HIVE_UI_URL ?? "http://localhost:3000");
   } else {
     // Compiled main.js lives in electron/dist/; the Vite build output is
     // packages/client/dist/.

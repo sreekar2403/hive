@@ -17,6 +17,10 @@ export default defineConfig({
           include: [
             "packages/server/src/**/*.test.ts",
             "packages/shared/src/**/*.test.ts",
+            // The launcher's decisions about ports and about which
+            // processes are its own live in bin/lib, apart from the script,
+            // so they can be tested without starting anything.
+            "bin/**/*.test.js",
           ],
           // Server tests exercise code with multi-second legitimate
           // timeouts (the Ollama/LM Studio probes abort at 5s each, and

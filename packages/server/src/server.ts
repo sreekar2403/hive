@@ -60,6 +60,8 @@ import {
 } from "./chatSessions";
 import { registerTaskSession } from "./telemetry";
 import { assertBindingIsSafe, authMiddleware, corsOptions } from "./auth";
+import { LISTENING_PREFIX, serverUrl } from "./listening";
+import { listenOnFreePort } from "./portFallback";
 import { getDb } from "./db/database";
 import { getConfigPath } from "./config";
 import { runGit } from "./branches";
@@ -557,41 +559,37 @@ class HiveServer {
       res.json({ status: "ok" });
     });
 
-    const port = this.config.server.port;
     const host = this.config.server.host;
     // Fails fast rather than quietly exposing shell access to the network.
     assertBindingIsSafe(this.config);
     this.server = http.createServer(app);
 
-    // Without a listener here, a busy port surfaces as an unhandled 'error'
-    // event and a raw stack trace. Say what happened and how to fix it.
+    // The port is a preference, not a promise: a busy port moves the
+    // server along rather than killing it (see portFallback.ts).
+    const port = await listenOnFreePort(
+      this.server,
+      this.config.server.port,
+      host,
+    );
+
+    // Now that the server is listening, a later error is a real error.
     this.server.on("error", (err: NodeJS.ErrnoException) => {
-      if (err.code === "EADDRINUSE") {
-        console.error(
-          `Port ${port} is already in use — another Hive server is probably still running.\n` +
-            `  Find it:  netstat -ano | findstr :${port}\n` +
-            `  Stop it:  taskkill /PID <pid> /F\n` +
-            `  Or run Hive on a different port:  PORT=3002 pnpm dev:server`,
-        );
-      } else {
-        console.error(`Server failed to start: ${err.message}`);
-      }
+      console.error(`Server failed to start: ${err.message}`);
       process.exit(1);
     });
 
-    // Promisify listen: wait for the server to bind, then recovery-log,
-    // console the ready line, and return { port, url } from this async method.
-    const httpServer = this.server;
-    if (!httpServer) throw new Error("Server not initialized.");
-    await new Promise<void>((resolve) =>
-      httpServer.listen(port, host, resolve),
-    );
-    const serverUrlFn = (h: string, p: number) => `http://${h}:${p}`;
-    const url = serverUrlFn(host, port);
+    // listenOnFreePort above has bound the server and resolved the actual
+    // port; what remains is the ready line, recovery, and returning where
+    // we landed.
+    const url = serverUrl(host, port);
     const scope = this.config.server.authToken
       ? "token required"
       : "no token — loopback only";
     console.log(`Hive server running on ${url} (${scope})`);
+    // A line a program can read. The launcher takes the port the server
+    // actually got rather than the one it asked for — the server moves on
+    // when a port is busy, and the client has to follow it there.
+    console.log(`${LISTENING_PREFIX} ${url}`);
 
     const recovered = recoverInterruptedRuns();
     if (recovered.failed > 0 || recovered.resumed > 0) {
