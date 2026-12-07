@@ -24,10 +24,15 @@ const http = require("http");
 const fs = require("fs");
 const path = require("path");
 const {
+  LISTENING_PREFIX,
+  SERVER_MODE_ATTACHED,
+  SERVER_MODE_PREFIX,
+  SERVER_MODE_STARTED,
   findFreePort,
   getJson,
   hiveIsListening,
   isHiveUi,
+  isMachineLine,
   liveEntries,
   parseListeningLine,
   portInUse,
@@ -64,6 +69,17 @@ function note(message) {
   console.log(`${amber("hive")} ${message}`);
 }
 
+/**
+ * A line a program can read.
+ *
+ * The desktop app starts this launcher as a child process and has to learn
+ * where the server ended up. The human-readable lines are prefixed and
+ * coloured, so they are no use to a parser; these are not.
+ */
+function machine(text) {
+  process.stdout.write(`${text}\n`);
+}
+
 function fail(message, hint) {
   console.error(`${red("hive")} ${message}`);
   if (hint) console.error(`     ${dim(hint)}`);
@@ -73,8 +89,14 @@ function fail(message, hint) {
   process.exit(1);
 }
 
-/** Streams a child's output line by line under a fixed label. */
-function pipeOutput(child, label, colorise, onLine) {
+/**
+ * Streams a child's output line by line under a fixed label.
+ *
+ * Machine-readable lines are swallowed rather than printed with the
+ * prefix: the launcher re-emits them itself, unprefixed, so a program
+ * reading this launcher's stdout finds them where it expects.
+ */
+function pipeOutput(child, label, colorise, onLine, filter) {
   const prefix = `${colorise(label.padEnd(6))} `;
   const forward = (stream, out) => {
     if (!stream) return;
@@ -84,13 +106,13 @@ function pipeOutput(child, label, colorise, onLine) {
       const lines = buffered.split(/\r?\n/);
       buffered = lines.pop() ?? "";
       for (const line of lines) {
-        out.write(`${prefix}${line}\n`);
+        if (!filter?.(line)) out.write(`${prefix}${line}\n`);
         onLine?.(line);
       }
     });
     stream.on("end", () => {
       if (buffered.trim()) {
-        out.write(`${prefix}${buffered}\n`);
+        if (!filter?.(buffered)) out.write(`${prefix}${buffered}\n`);
         onLine?.(buffered);
       }
     });
@@ -316,7 +338,7 @@ async function waitFor(check, { label, timeoutMs = 60000, everyMs = 250 }) {
 const children = [];
 let shuttingDown = false;
 
-function launch(name, args, { cwd, env, colorise, onLine }) {
+function launch(name, args, { cwd, env, colorise, onLine, filter }) {
   const child = spawn(process.execPath, args, {
     cwd,
     env: { ...process.env, ...env },
@@ -324,7 +346,7 @@ function launch(name, args, { cwd, env, colorise, onLine }) {
     windowsHide: true,
   });
   child.on("error", (err) => fail(`Could not start ${name}: ${err.message}`));
-  pipeOutput(child, name, colorise, onLine);
+  pipeOutput(child, name, colorise, onLine, filter);
   children.push({ name, child });
   return child;
 }
@@ -392,11 +414,18 @@ const INSTALL_HINT = `Run \`pnpm install\` in ${ROOT}`;
  * The port it asked for is a preference. If it is busy the server moves
  * on and says so on a line the launcher can read — so the launcher has to
  * wait for that line rather than assume the port it passed in.
+ *
+ * Either way the launcher announces the address on its own stdout, in a
+ * form a program can read. The desktop app starts this launcher and needs
+ * to know where the server went without guessing.
  */
 async function startServer(options) {
   if (await hiveIsListening(options.apiPort)) {
     note(`reusing the server already on ${bold(String(options.apiPort))}`);
-    return { baseUrl: `http://127.0.0.1:${options.apiPort}`, child: null };
+    const url = `http://127.0.0.1:${options.apiPort}`;
+    machine(`${LISTENING_PREFIX} ${url}`);
+    machine(`${SERVER_MODE_PREFIX} ${SERVER_MODE_ATTACHED}`);
+    return { baseUrl: url, child: null, mode: SERVER_MODE_ATTACHED };
   }
 
   const tsx = requireTool("tsx", INSTALL_HINT);
@@ -411,6 +440,8 @@ async function startServer(options) {
     onLine: (line) => {
       listening = listening ?? parseListeningLine(line);
     },
+    // The launcher says this itself, without a prefix.
+    filter: isMachineLine,
   });
 
   child.on("exit", (code) => {
@@ -430,7 +461,9 @@ async function startServer(options) {
     );
   }
   note(`api    ${bold(url)}`);
-  return { baseUrl: url, child };
+  machine(`${LISTENING_PREFIX} ${url}`);
+  machine(`${SERVER_MODE_PREFIX} ${SERVER_MODE_STARTED}`);
+  return { baseUrl: url, child, mode: SERVER_MODE_STARTED };
 }
 
 /**
@@ -1213,7 +1246,14 @@ async function main() {
 
   if (options.mode === "server") {
     recordRun(options);
-    note("server only — Ctrl+C to stop.");
+    if (server.child) {
+      note("server only — Ctrl+C to stop.");
+    } else {
+      // Attached to a server somebody else started. Stay up so Ctrl+C
+      // means "detach", and so the desktop app has a child to watch.
+      note("attached to the server already running — Ctrl+C to detach.");
+      await new Promise(() => {});
+    }
     return;
   }
 
@@ -1234,10 +1274,15 @@ async function main() {
 /**
  * Writes down what this run started, so `hive stop` can stop exactly that
  * and `hive doctor` can report the ports in use.
+ *
+ * The record is merged rather than replaced: two runs from one checkout
+ * (a `hive web` and a `hive server`, say) each have something to stop,
+ * and the second must not erase the first's entry.
  */
 function recordRun(options) {
   const file = runtimeFilePath(ROOT);
-  const processes = [
+  const previous = liveEntries(readRuntimeFile(file));
+  const mine = [
     // The launcher itself is first: killing it takes its children with
     // it, and it is the one that knows the tree is finished.
     { name: "hive", pid: process.pid, port: null },
@@ -1248,6 +1293,14 @@ function recordRun(options) {
         name === "server" ? Number(options.apiPort) : Number(options.uiPort),
     })),
   ];
+
+  const seen = new Set();
+  const processes = [...previous, ...mine].filter((entry) => {
+    if (seen.has(entry.pid)) return false;
+    seen.add(entry.pid);
+    return true;
+  });
+
   try {
     writeRuntimeFile(file, {
       root: ROOT,

@@ -142,6 +142,44 @@ async function findFreePort(
 /* ------------------------------------------------------------------ */
 
 /**
+ * The prefix of the machine-readable line the server prints when it is
+ * listening.
+ *
+ * The server may have moved off the port it was asked for, so the
+ * launcher takes the port the server actually got rather than the one it
+ * requested.
+ *
+ * The same prefix is used by the server itself — see
+ * `packages/server/src/listening.ts`. The test in this folder asserts the
+ * two agree, so the copy here cannot drift.
+ */
+const LISTENING_PREFIX = "HIVE_LISTENING";
+
+/**
+ * The prefix of the line that says whether this run started the server or
+ * attached to one that was already up.
+ *
+ * It matters when the app is the one asking: a server this run started
+ * belongs to the app and is stopped with it; one that was already running
+ * belongs to somebody else and must be left alone.
+ */
+const SERVER_MODE_PREFIX = "HIVE_SERVER_MODE";
+
+/** The server was started by this run. */
+const SERVER_MODE_STARTED = "started";
+
+/** The server was already running; this run attached to it. */
+const SERVER_MODE_ATTACHED = "attached";
+
+/** Whether a line is one of the machine-readable ones. */
+function isMachineLine(line) {
+  const text = String(line ?? "").trim();
+  return (
+    text.startsWith(LISTENING_PREFIX) || text.startsWith(SERVER_MODE_PREFIX)
+  );
+}
+
+/**
  * Reads the machine-readable line the server prints when it is listening.
  *
  * The server may have moved off the port it was asked for, so the
@@ -149,7 +187,9 @@ async function findFreePort(
  * requested.
  */
 function parseListeningLine(line) {
-  const match = /^HIVE_LISTENING\s+(\S+)\s*$/.exec(String(line ?? "").trim());
+  const match = new RegExp(`^${LISTENING_PREFIX}\\s+(\\S+)\\s*$`).exec(
+    String(line ?? "").trim(),
+  );
   if (!match) return null;
   try {
     const url = new URL(match[1]);
@@ -158,6 +198,17 @@ function parseListeningLine(line) {
   } catch {
     return null;
   }
+}
+
+/** Reads the "started" or "attached" line. */
+function parseServerMode(line) {
+  const match = new RegExp(`^${SERVER_MODE_PREFIX}\\s+(\\S+)\\s*$`).exec(
+    String(line ?? "").trim(),
+  );
+  if (!match) return null;
+  if (match[1] === SERVER_MODE_STARTED) return SERVER_MODE_STARTED;
+  if (match[1] === SERVER_MODE_ATTACHED) return SERVER_MODE_ATTACHED;
+  return null;
 }
 
 /* ------------------------------------------------------------------ */
@@ -250,14 +301,20 @@ function isProcessRunning(pid) {
 }
 
 module.exports = {
+  LISTENING_PREFIX,
+  SERVER_MODE_ATTACHED,
+  SERVER_MODE_PREFIX,
+  SERVER_MODE_STARTED,
   findFreePort,
   getJson,
   getText,
   hiveIsListening,
   isHiveUi,
+  isMachineLine,
   isProcessRunning,
   liveEntries,
   parseListeningLine,
+  parseServerMode,
   portInUse,
   readRuntimeFile,
   runtimeDir,

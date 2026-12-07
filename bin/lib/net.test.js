@@ -9,11 +9,17 @@ import {
 // The launcher is a CommonJS script, so the module it uses is too.
 const require = createRequire(import.meta.url);
 const {
+  LISTENING_PREFIX: LAUNCHER_LISTENING_PREFIX,
+  SERVER_MODE_ATTACHED,
+  SERVER_MODE_PREFIX,
+  SERVER_MODE_STARTED,
   findFreePort,
   hiveIsListening,
   isHiveUi,
+  isMachineLine,
   liveEntries,
   parseListeningLine,
+  parseServerMode,
   runtimeFilePath,
 } = require("./net.js");
 
@@ -46,6 +52,12 @@ describe("parseListeningLine", () => {
       url: "http://127.0.0.1:3017",
       port: 3017,
     });
+  });
+
+  it("uses the same prefix as the server itself", () => {
+    // The launcher keeps its own copy so it can stay a plain Node script;
+    // this is what stops the two copies drifting apart.
+    expect(LAUNCHER_LISTENING_PREFIX).toBe(LISTENING_PREFIX);
   });
 
   it("ignores the lines around it", () => {
@@ -183,5 +195,39 @@ describe("isHiveUi", () => {
     });
     expect(await isHiveUi(server.port)).toBe(false);
     await server.close();
+  });
+});
+
+describe("parseServerMode", () => {
+  it("reads whether this run started the server or attached to one", () => {
+    expect(
+      parseServerMode(`${SERVER_MODE_PREFIX} ${SERVER_MODE_STARTED}`),
+    ).toBe("started");
+    expect(
+      parseServerMode(`${SERVER_MODE_PREFIX} ${SERVER_MODE_ATTACHED}`),
+    ).toBe("attached");
+  });
+
+  it("ignores anything else", () => {
+    expect(parseServerMode(`${SERVER_MODE_PREFIX} something`)).toBeNull();
+    expect(parseServerMode("HIVE_SERVER_MODE")).toBeNull();
+    expect(parseServerMode("")).toBeNull();
+    expect(parseServerMode(undefined)).toBeNull();
+  });
+});
+
+describe("isMachineLine", () => {
+  it("spots the lines the launcher re-emits without a prefix", () => {
+    expect(isMachineLine(`${LISTENING_PREFIX} http://127.0.0.1:3017`)).toBe(
+      true,
+    );
+    expect(isMachineLine(`${SERVER_MODE_PREFIX} started`)).toBe(true);
+  });
+
+  it("leaves the human lines alone", () => {
+    expect(isMachineLine("Hive server running on http://127.0.0.1:3017")).toBe(
+      false,
+    );
+    expect(isMachineLine("")).toBe(false);
   });
 });
