@@ -16,8 +16,9 @@ import {
   RotateCcw,
   Send,
   Trash2,
-  X,
+  Wand2,
   Waypoints,
+  X,
 } from "lucide-react";
 import {
   Badge,
@@ -31,6 +32,8 @@ import { useChat, type ChatMessage } from "../state/ChatContext";
 import { useLogs } from "../state/LogsContext";
 import { useProjects } from "../state/ProjectContext";
 import { ModelPicker } from "./chat/ModelPicker";
+import { useRoutingPreview } from "./chat/routingPreview";
+import { HARNESS_LABELS, type HarnessId } from "./settings/types";
 import { ActivityTrail } from "./chat/ActivityTrail";
 import { SoulSuggestions } from "./chat/SoulSuggestions";
 import { PermissionPane } from "./chat/PermissionPane";
@@ -78,7 +81,7 @@ export function ChatPage() {
     send,
   } = useChat();
   const { focusTrace } = useLogs();
-  const { activeProject, isGeneralWorkspace } = useProjects();
+  const { activeProject, activeProjectId, isGeneralWorkspace } = useProjects();
   const navigate = useNavigate();
 
   const examples = isGeneralWorkspace ? GENERAL_EXAMPLES : PROJECT_EXAMPLES;
@@ -130,6 +133,13 @@ export function ChatPage() {
     const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 160;
     if (nearBottom) el.scrollTo({ top: el.scrollHeight });
   }, [messageCount, run?.progress]);
+
+  // Only worth guessing when the user has not already chosen an agent.
+  const routingPreview = useRoutingPreview(
+    input,
+    activeProjectId,
+    selection === "",
+  );
 
   const submit = useCallback(() => {
     // An image on its own is a message — "what is wrong here?" with a
@@ -452,6 +462,25 @@ export function ChatPage() {
               </Button>
             </div>
             <div className="flex items-center gap-2">
+              {routingPreview ? (
+                <span
+                  className="inline-flex items-center gap-1.5 text-[11px] text-faint min-w-0"
+                  title={routingPreview.reasoning}
+                >
+                  <Wand2 className="size-3 text-accent shrink-0" />
+                  Likely
+                  <span className="text-muted truncate">
+                    {HARNESS_LABELS[
+                      routingPreview.harness as HarnessId
+                    ]?.trim() || routingPreview.harness}
+                  </span>
+                  {routingPreview.category ? (
+                    <span className="text-faint shrink-0">
+                      · {routingPreview.category}
+                    </span>
+                  ) : null}
+                </span>
+              ) : null}
               <span className="eyebrow">Run with</span>
               <ModelPicker
                 value={selection}
