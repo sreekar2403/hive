@@ -46,13 +46,21 @@ export default tseslint.config(
   },
   {
     // Plain CommonJS node scripts: start-server.js and the hive launcher.
-    files: ["*.js", "bin/*.js"],
+    files: ["*.js", "bin/*.js", "bin/**/*.js"],
     languageOptions: {
       globals: globals.node,
       sourceType: "commonjs",
     },
     rules: {
       "@typescript-eslint/no-require-imports": "off",
+    },
+  },
+  {
+    // The launcher's tests are ES modules: vitest cannot be require()d.
+    files: ["bin/**/*.test.js"],
+    languageOptions: {
+      globals: globals.node,
+      sourceType: "module",
     },
   },
 );
