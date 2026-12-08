@@ -46,7 +46,12 @@ export default defineConfig({
         test: {
           name: "electron",
           environment: "node",
-          include: ["packages/client/electron/**/*.test.ts"],
+          include: [
+            "packages/client/electron/**/*.test.ts",
+            // The packaging script decides what the installed app
+            // carries; it runs in Node too.
+            "packages/client/scripts/**/*.test.ts",
+          ],
         },
       },
     ],

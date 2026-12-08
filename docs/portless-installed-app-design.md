@@ -170,8 +170,10 @@ Error [ERR_MODULE_NOT_FOUND]: Cannot find module '…\dist\config'
 `moduleResolution: "bundler"`), and Node's ESM resolver requires explicit
 file extensions. The fix is to emit CommonJS instead:
 
-- `"module": "commonjs"`, `"moduleResolution": "node"`.
-- The server package has no `"type": "module"`, so `.js` is CommonJS to Node.
+- `"module": "node16"`, `"moduleResolution": "node16"`. The server package
+  has no `"type": "module"`, so `.js` is CommonJS to Node. (`node10`
+  resolution breaks zod 3.25's `.d.ts`/`.d.cts` duality and the MCP SDK's
+  `zod/v3` types; `node16` keeps both.)
 - The runtime code uses `__dirname`, not `import.meta.url` — the only
   `import.meta` in the server is in `pipeline.test.ts`, which is not shipped.
 - Every `@hive/shared` import is type-only, so the emitted JavaScript has no
@@ -186,24 +188,43 @@ split: a new `packages/server/src/start.ts` exports
 ```ts
 export async function startHiveServer(options?: {
   port?: number;
-  cwd?: string;
-}): Promise<{ port: number; url: string; stop: () => void }>;
+  config?: Config;
+  requireHarnesses?: boolean;
+}): Promise<{
+  port: number;
+  url: string;
+  harnessIds: string[];
+  stop: () => void;
+}>;
 ```
 
 and `index.ts` becomes a thin CLI wrapper around it.
 
+`requireHarnesses` is the difference between the two callers. The CLI says
+"no harnesses available" and stops: there is nothing for it to do. The app
+says so and carries on — the window still opens, the settings page still
+works, and the person can install a CLI there.
+
 ### 3.2 The native modules are safe
 
 This was the big unknown, and the answer is good: `better-sqlite3` v13 is
-N-API (`node-addon-api`, `NAPI_VERSION=10`, per-platform prebuilds) and
-`sharp` ships N-API binaries. Both are ABI-stable, so they run inside
-Electron without a rebuild — no `electron-rebuild`, no compiler on the user's
-machine.
+N-API (`node-addon-api`, per-platform prebuilds), so it is ABI-stable and
+runs inside Electron without a rebuild — no `electron-rebuild`, no compiler
+on the user's machine. The installer is built with `npmRebuild: false` for
+the same reason.
 
-The app therefore depends on the server's runtime dependencies directly
-(`express`, `better-sqlite3`, `sharp`, `cron`, `zod`, `helmet`, `cors`,
+The app therefore depends on the server's runtime dependencies
+(`express`, `better-sqlite3`, `cron`, `zod`, `helmet`, `cors`,
 `express-rate-limit`, `cross-spawn`), electron-builder packs them, and the
 compiled server inside the app resolves them normally.
+
+`sharp` was in the dependency list and is not used by anything, so it is
+gone rather than carried.
+
+The MCP SDK is the one dependency the app does **not** carry: it belongs to
+`dist/scripts/mcpServer.js`, a script a person runs by hand from a
+checkout. The app has no command line, and the SDK drags in a second copy
+of express, so it stays in the workspace and out of the install.
 
 ### 3.3 The app starts the server itself
 
@@ -235,6 +256,31 @@ Both default to today's behaviour, so a checkout install changes nothing.
 The app sets both before it starts the server. The checkout's data and the
 installed app's data are separate; a person who runs both sees both. That is
 deliberate: the installed app is a separate install with its own projects.
+
+### 3.5 The app is staged before it is packed
+
+pnpm keeps its packages in a store and links to them. electron-builder reads
+node_modules the way npm leaves it — one flat directory of real packages —
+and when it is pointed at pnpm's layout every dependency looks like a
+package with no dependencies of its own. The result is an app that ships
+without express, without better-sqlite3, and without the updater's own
+dependencies, and the updater fails at runtime without saying why.
+
+So `packages/client/scripts/stage-app.mjs` builds the directory
+electron-builder packs:
+
+- the built client, the compiled shell, the icons;
+- the compiled server, without its source maps, its type declarations, its
+  tests, and the MCP script the app does not carry;
+- a flat `node_modules` assembled from the versions the lockfile already
+  pins, with a second version of a package nested under the package that
+  needs it — npm's rule;
+- a `package.json` naming the same dependencies the tree holds, because
+  electron-builder ignores a tree it was not told about.
+
+Native modules are unpacked from the archive (`asarUnpack: ["**/*.node"]`),
+which is what lets `better-sqlite3` load its binding from inside an
+install.
 
 ---
 
@@ -279,6 +325,11 @@ suppressed there.
 | The updater cannot reach GitHub       | Nothing. An update check that breaks the app is worse than no check.    |
 | A new version is ready                | "Update ready — restart to install", with a button.                     |
 
+The installed app carries its own server, so the `hive` command on the PATH
+no longer matters to it. That row is left here because it is still what the
+Phase 1 app said, and because it is the right answer for somebody running
+the app from a checkout.
+
 ## Testing
 
 - **Port selection** — the server's fallback: preferred → next → ephemeral,
@@ -291,6 +342,10 @@ suppressed there.
 - **The compiled server** — a test that runs `node packages/server/dist/index.js`
   and asserts it answers `/health`. This is the test that would have caught
   the ESM problem, and it is the one that keeps Phase 2 honest.
+- **The staged app** — a test that stages the app and asserts the tree
+  holds the server, the server's dependencies, and the updater's own
+  dependencies. This is the test that catches the pnpm tree electron-builder
+  cannot read.
 - **The packaged app** — an end-to-end check that the built app starts, binds
   a port, and serves the client.
 
@@ -317,6 +372,10 @@ suppressed there.
 
 Each step is independently shippable, and each leaves the checkout install
 working exactly as it does now.
+
+Steps 1 to 3 have shipped. Step 4 is what this branch carries: the app
+starts the server itself, keeps its data in `%APPDATA%\Hive`, and no longer
+needs a checkout or a `hive` command on the PATH.
 
 ## Open questions
 

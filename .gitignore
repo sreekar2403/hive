@@ -15,6 +15,9 @@ packages/client/electron/dist/
 # electron-builder packaged app output
 release/
 
+# the staged app electron-builder packs (built by packages/client/scripts/stage-app.mjs)
+packages/client/.stage-app/
+
 # Testing
 coverage/
 .vitest/

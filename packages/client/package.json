@@ -3,6 +3,8 @@
   "version": "0.1.0",
   "private": true,
   "license": "MIT",
+  "description": "The Hive desktop app",
+  "author": "Hive",
   "main": "electron/dist/main.js",
   "scripts": {
     "dev": "vite",
@@ -10,7 +12,8 @@
     "preview": "vite preview",
     "electron:compile": "tsc -p electron/tsconfig.json",
     "electron:dev": "pnpm run electron:compile && concurrently -k \"pnpm dev\" \"wait-on http://localhost:3000 && cross-env NODE_ENV=development electron .\"",
-    "electron:build": "pnpm run build && pnpm run electron:compile && electron-builder"
+    "stage": "node scripts/stage-app.mjs",
+    "electron:build": "pnpm run build && pnpm run electron:compile && pnpm run stage && electron-builder --projectDir .stage-app"
   },
   "dependencies": {
     "electron-updater": "^6.6.2"
@@ -43,6 +46,7 @@
   "build": {
     "appId": "com.hive.desktop",
     "productName": "Hive",
+    "npmRebuild": false,
     "files": [
       "dist/**/*",
       "electron/dist/**/*",
