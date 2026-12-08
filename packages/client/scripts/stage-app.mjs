@@ -48,6 +48,11 @@ function copyDir(from, to) {
 
 /** Copies a directory without the files an install has no use for. */
 function copyTree(from, to, skip = () => false) {
+  if (!fs.existsSync(from)) {
+    throw new Error(
+      `${from} is missing — build it first (pnpm run build, pnpm run electron:compile).`,
+    );
+  }
   fs.mkdirSync(to, { recursive: true });
   for (const entry of fs.readdirSync(from, { withFileTypes: true })) {
     const source = path.join(from, entry.name);
@@ -167,10 +172,10 @@ export function assembleNodeModules(roots, nodeModulesDir) {
 }
 
 /** The client's production dependencies, as real directories. */
-function clientDependencies(clientPkg) {
+function clientDependencies(clientPkg, clientDir) {
   const roots = [];
   for (const name of Object.keys(clientPkg.dependencies ?? {})) {
-    const dir = path.join(CLIENT, "node_modules", name);
+    const dir = path.join(clientDir, "node_modules", name);
     if (!fs.existsSync(dir)) {
       throw new Error(`${name} is not installed — run pnpm install.`);
     }
@@ -185,12 +190,12 @@ function clientDependencies(clientPkg) {
  * These are the server's own dependencies rather than the client's: the
  * server is a workspace package, and the app runs it from inside itself.
  */
-function serverDependencies() {
-  const serverPkg = manifest(path.join(REPO, "packages", "server"));
+function serverDependencies(serverDir) {
+  const serverPkg = manifest(serverDir);
   const roots = [];
   for (const name of Object.keys(serverPkg.dependencies ?? {})) {
     if (SERVER_DEPENDENCIES_NOT_IN_THE_APP.has(name)) continue;
-    const dir = path.join(REPO, "packages", "server", "node_modules", name);
+    const dir = path.join(serverDir, "node_modules", name);
     if (!fs.existsSync(dir)) {
       throw new Error(`${name} is not installed — run pnpm install.`);
     }
@@ -203,31 +208,39 @@ function serverDependencies() {
  * Builds the staged application.
  *
  * Returns the directory electron-builder should pack.
+ *
+ * The directories it copies from can be pointed somewhere else, which is
+ * how the test stages an app without needing a build: the dependencies
+ * still come from the workspace, because those are what the test is
+ * about.
  */
 export function stageApp(options = {}) {
+  const clientDir = options.clientDir ?? CLIENT;
+  const serverDir = options.serverDir ?? path.join(REPO, "packages", "server");
   const stageDir = options.stageDir ?? path.join(CLIENT, ".stage-app");
-  const clientPkg = manifest(CLIENT);
+  const clientPkg = manifest(clientDir);
   const version =
     options.version ?? process.env.HIVE_APP_VERSION ?? clientPkg.version;
+
+  const clientDist = options.clientDist ?? path.join(clientDir, "dist");
+  const clientElectronDist =
+    options.clientElectronDist ?? path.join(clientDir, "electron", "dist");
+  const clientIcons =
+    options.clientIcons ?? path.join(clientDir, "electron", "icons");
+  const serverDist = options.serverDist ?? path.join(serverDir, "dist");
 
   fs.rmSync(stageDir, { recursive: true, force: true });
   fs.mkdirSync(stageDir, { recursive: true });
 
   // What the app is made of.
-  copyDir(path.join(CLIENT, "dist"), path.join(stageDir, "dist"));
-  copyDir(
-    path.join(CLIENT, "electron", "dist"),
-    path.join(stageDir, "electron", "dist"),
-  );
-  copyDir(
-    path.join(CLIENT, "electron", "icons"),
-    path.join(stageDir, "electron", "icons"),
-  );
+  copyTree(clientDist, path.join(stageDir, "dist"));
+  copyTree(clientElectronDist, path.join(stageDir, "electron", "dist"));
+  copyTree(clientIcons, path.join(stageDir, "electron", "icons"));
 
   // The server, without the script that needs a dependency the app does
   // not carry, and without the files an install has no use for.
   copyTree(
-    path.join(REPO, "packages", "server", "dist"),
+    serverDist,
     path.join(stageDir, "server"),
     (source) =>
       NOISE.some((pattern) => pattern.test(source)) ||
@@ -237,8 +250,8 @@ export function stageApp(options = {}) {
   // What it needs to run. The server's dependencies come first: the
   // server's own code resolves them from the top of the tree, so its
   // version of a package is the one that belongs there.
-  const serverRoots = serverDependencies();
-  const clientRoots = clientDependencies(clientPkg);
+  const serverRoots = serverDependencies(serverDir);
+  const clientRoots = clientDependencies(clientPkg, clientDir);
   const roots = [
     ...serverRoots,
     ...clientRoots.filter(([name]) => !serverRoots.some(([n]) => n === name)),
@@ -248,7 +261,7 @@ export function stageApp(options = {}) {
   // The manifest electron-builder reads. It has to name the same
   // dependencies the tree holds, or the tree is ignored.
   const electronVersion = manifest(
-    path.join(CLIENT, "node_modules", "electron"),
+    path.join(clientDir, "node_modules", "electron"),
   ).version;
 
   const build = {
@@ -259,7 +272,7 @@ export function stageApp(options = {}) {
     directories: {
       ...clientPkg.build?.directories,
       output: path.join(
-        CLIENT,
+        clientDir,
         clientPkg.build?.directories?.output ?? "release",
       ),
     },

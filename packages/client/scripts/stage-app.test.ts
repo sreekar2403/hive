@@ -132,20 +132,59 @@ describe("assembleNodeModules", () => {
 });
 
 describe("stageApp", () => {
-  const stageDir = path.join(
-    fs.mkdtempSync(path.join(os.tmpdir(), "hive-app-")),
-    "staged",
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "hive-app-"));
+  const stageDir = path.join(workDir, "staged");
+
+  // The built outputs the staging script copies. They are fixtures here:
+  // the test is about the tree the installer gets, and a test that needs
+  // a build is a test that fails on a machine that has not built yet.
+  const clientDist = path.join(workDir, "client-dist");
+  const electronDist = path.join(workDir, "electron-dist");
+  const icons = path.join(workDir, "icons");
+  const serverDist = path.join(workDir, "server-dist");
+  fs.mkdirSync(clientDist, { recursive: true });
+  fs.mkdirSync(electronDist, { recursive: true });
+  fs.mkdirSync(icons, { recursive: true });
+  fs.mkdirSync(path.join(serverDist, "scripts"), { recursive: true });
+  fs.writeFileSync(path.join(clientDist, "index.html"), "<html></html>");
+  fs.writeFileSync(path.join(electronDist, "main.js"), "// main");
+  fs.writeFileSync(path.join(icons, "icon.ico"), "");
+  fs.writeFileSync(path.join(serverDist, "start.js"), "// start");
+  fs.writeFileSync(
+    path.join(serverDist, "scripts", "mcpServer.js"),
+    "// needs a dependency the app does not carry",
   );
+  fs.writeFileSync(path.join(serverDist, "start.js.map"), "{}");
 
   afterAll(() => {
-    fs.rmSync(path.dirname(stageDir), { recursive: true, force: true });
+    fs.rmSync(workDir, { recursive: true, force: true });
   });
 
   it("carries the server and everything it needs", () => {
-    stageApp({ stageDir, version: "9.9.9" });
+    stageApp({
+      stageDir,
+      version: "9.9.9",
+      clientDist,
+      clientElectronDist: electronDist,
+      clientIcons: icons,
+      serverDist,
+    });
 
-    // The server itself.
+    // The app itself.
+    expect(fs.existsSync(path.join(stageDir, "dist", "index.html"))).toBe(true);
+    expect(
+      fs.existsSync(path.join(stageDir, "electron", "dist", "main.js")),
+    ).toBe(true);
+
+    // The server, without the script that needs a dependency the app does
+    // not carry, and without the files an install has no use for.
     expect(fs.existsSync(path.join(stageDir, "server", "start.js"))).toBe(true);
+    expect(
+      fs.existsSync(path.join(stageDir, "server", "scripts", "mcpServer.js")),
+    ).toBe(false);
+    expect(fs.existsSync(path.join(stageDir, "server", "start.js.map"))).toBe(
+      false,
+    );
 
     // The server's own dependencies.
     expect(fs.existsSync(path.join(stageDir, "node_modules", "express"))).toBe(
