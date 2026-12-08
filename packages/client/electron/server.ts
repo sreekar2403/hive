@@ -1,230 +1,136 @@
-import {
-  spawn,
-  spawnSync,
-  type ChildProcess,
-  type SpawnOptions,
-} from "child_process";
+import * as path from "path";
+import { createRequire } from "module";
 
 /**
  * Starting Hive's server from the desktop app.
  *
- * The installed app has no dev server and no fixed port: it starts the
- * `hive` CLI as a child process, waits for the CLI to say where the API
- * ended up, and hands that address to the renderer.
+ * The installed app carries its own server: the main process loads the
+ * compiled server that sits beside it, points it at the app's data
+ * directory, and asks it to listen. There is no `hive` command on the
+ * PATH, no shell, and no second process to keep track of — the server's
+ * lifetime is the app's lifetime.
  *
  * This file deliberately knows nothing about Electron, so it can be
  * tested without a window.
  */
 
-/** The prefix of the line the CLI prints when the server is listening. */
-export const LISTENING_PREFIX = "HIVE_LISTENING";
-
-/** The prefix of the line that says whether the CLI started the server. */
-export const SERVER_MODE_PREFIX = "HIVE_SERVER_MODE";
-
-/**
- * Whether this run started the server, or attached to one already up.
- *
- * It matters at quit time: a server this app started belongs to the app
- * and goes down with it; one somebody else started does not.
- */
-export type ServerMode = "started" | "attached";
-
+/** A server that is up, and how to take it down again. */
 export interface HiveServer {
   /** Where the API is. */
   url: string;
-  mode: ServerMode;
-  /** Stops the server. Does nothing in "attached" mode. */
+  /** The port it ended up on, which is not the one it asked for. */
+  port: number;
+  /** Stops the server. */
   stop: () => void;
 }
 
-/** The command that starts Hive's server. */
-export interface HiveServerCommand {
-  command: string;
-  args: string[];
-  options: SpawnOptions;
+/** The part of the compiled server the app uses. */
+export interface HiveServerModule {
+  startHiveServer: (options?: {
+    port?: number;
+    requireHarnesses?: boolean;
+  }) => Promise<{ port: number; url: string; stop: () => void }>;
+}
+
+export interface StartHiveServerOptions {
+  /** Where the app's data lives: `%APPDATA%\Hive` on Windows. */
+  dataDir: string;
+  /** The app's root: `app.asar` when packaged, `packages/client` in a checkout. */
+  appRoot: string;
+  /** Whether this is a packaged build. */
+  packaged?: boolean;
+  /** Loads the server module. Tests replace this. */
+  loadServer?: (modulePath: string) => HiveServerModule;
+  /** Extra environment for the server. */
+  env?: NodeJS.ProcessEnv;
 }
 
 /**
- * The command that runs Hive's server.
+ * Where the compiled server is.
  *
- * On Windows `npm link` installs a `hive.cmd` shim, and Node refuses to
- * execute a batch file directly — it has to go through the shell. The
- * arguments are fixed literals, so nothing a user types can reach them.
+ * A packaged app keeps it inside the archive, next to the shell:
+ * `app.asar/server/start.js`. A checkout keeps it in the workspace, where
+ * it was built: `packages/server/dist/start.js`.
  */
-export function hiveServerCommand(
-  platform: NodeJS.Platform = process.platform,
-): HiveServerCommand {
+export function serverEntryPath(appRoot: string, packaged: boolean): string {
+  return packaged
+    ? path.join(appRoot, "server", "start.js")
+    : path.join(appRoot, "..", "server", "dist", "start.js");
+}
+
+/**
+ * The environment the app's server runs in.
+ *
+ * The install directory is read-only and gets replaced by every update,
+ * so the app's data lives in the user's own directory instead. The
+ * installed-app flag tells the server that the desktop app owns updates:
+ * its own notice says `git pull`, which makes no sense in an install.
+ */
+export function appEnvironment(
+  dataDir: string,
+  extra: NodeJS.ProcessEnv = {},
+): NodeJS.ProcessEnv {
   return {
-    command: "hive",
-    args: ["server"],
-    options: platform === "win32" ? { shell: true } : {},
+    ...extra,
+    HIVE_DATA_DIR: dataDir,
+    HIVE_CONFIG_PATH: path.join(dataDir, "hive.config.json"),
+    HIVE_INSTALLED_APP: "1",
   };
 }
 
-/** Reads the address from a `HIVE_LISTENING` line. */
-export function parseListening(line: string): string | null {
-  const match = new RegExp(`^${LISTENING_PREFIX}\\s+(\\S+)\\s*$`).exec(
-    String(line ?? "").trim(),
-  );
-  if (!match) return null;
-  try {
-    const url = new URL(match[1]);
-    if (!url.port) return null;
-    return url.origin;
-  } catch {
-    return null;
-  }
+/** Loads the compiled server from disk. */
+function loadServerModule(modulePath: string): HiveServerModule {
+  const requireFrom = createRequire(__filename);
+  return requireFrom(modulePath) as HiveServerModule;
 }
-
-/** Reads the mode from a `HIVE_SERVER_MODE` line. */
-export function parseMode(line: string): ServerMode | null {
-  const match = new RegExp(`^${SERVER_MODE_PREFIX}\\s+(\\S+)\\s*$`).exec(
-    String(line ?? "").trim(),
-  );
-  if (!match) return null;
-  if (match[1] === "started") return "started";
-  if (match[1] === "attached") return "attached";
-  return null;
-}
-
-/** The message shown when the `hive` command is not on the PATH. */
-export const CLI_MISSING_MESSAGE =
-  "Hive's server could not be started — the `hive` command is not on your PATH.\n\n" +
-  "Run `npm link` in your Hive checkout, or install the standalone app.";
-
-/** How long to wait for the CLI to report an address. */
-const START_TIMEOUT_MS = 60_000;
 
 /**
- * Starts Hive's server and resolves once it says where it is.
+ * Starts Hive's server inside the app.
  *
- * Rejects with a message worth showing if the CLI is missing or the
- * server never comes up: a blank window with no explanation is the one
- * outcome nobody can act on.
+ * Rejects with a message worth showing if the server cannot be loaded or
+ * cannot start: a blank window with no explanation is the one outcome
+ * nobody can act on.
  */
-export function startHiveServer(
-  options: {
-    command?: HiveServerCommand;
-    timeoutMs?: number;
-    spawnFn?: typeof spawn;
-    /** Extra environment for the CLI, and so for the server it starts. */
-    env?: NodeJS.ProcessEnv;
-  } = {},
+export async function startHiveServer(
+  options: StartHiveServerOptions,
 ): Promise<HiveServer> {
   const {
-    command = hiveServerCommand(),
-    timeoutMs = START_TIMEOUT_MS,
-    spawnFn = spawn,
-    env,
+    dataDir,
+    appRoot,
+    packaged = true,
+    loadServer = loadServerModule,
+    env = {},
   } = options;
 
-  return new Promise<HiveServer>((resolve, reject) => {
-    let child: ChildProcess;
-    try {
-      child = spawnFn(command.command, command.args, {
-        ...command.options,
-        env: { ...process.env, ...env },
-        stdio: ["ignore", "pipe", "pipe"],
-        windowsHide: true,
-      });
-    } catch (err) {
-      reject(new Error(`${CLI_MISSING_MESSAGE}\n\n${describe(err)}`));
-      return;
-    }
-
-    let url: string | null = null;
-    let mode: ServerMode | null = null;
-    const errors: string[] = [];
-    let settled = false;
-
-    const finish = () => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      resolve({
-        url: url as string,
-        mode: mode ?? "started",
-        stop: () => stopTree(child),
-      });
-    };
-
-    const fail = (message: string) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      try {
-        child.kill();
-      } catch {
-        // Already gone.
-      }
-      reject(new Error(message));
-    };
-
-    const timer = setTimeout(() => {
-      fail(
-        `Hive's server did not report an address within ${Math.round(
-          timeoutMs / 1000,
-        )}s.` + (errors.length ? `\n\n${errors.join("\n")}` : ""),
-      );
-    }, timeoutMs);
-
-    const onLine = (line: string) => {
-      const parsedUrl = parseListening(line);
-      if (parsedUrl) {
-        url = parsedUrl;
-        // The mode line follows the address; wait for it so the app knows
-        // whether the server is ours to stop.
-        return;
-      }
-      const parsedMode = parseMode(line);
-      if (parsedMode) {
-        mode = parsedMode;
-        if (url) finish();
-      }
-    };
-
-    child.stdout?.on("data", (chunk) => {
-      for (const line of String(chunk).split(/\r?\n/)) onLine(line);
-    });
-    child.stderr?.on("data", (chunk) => {
-      const text = String(chunk).trim();
-      if (text) errors.push(text);
-    });
-
-    child.on("error", (err) => {
-      fail(`${CLI_MISSING_MESSAGE}\n\n${describe(err)}`);
-    });
-
-    child.on("exit", (code) => {
-      if (url && mode) {
-        // The CLI attached to a server that was already running and then
-        // let go of it. That is a success, not a failure.
-        finish();
-        return;
-      }
-      fail(
-        `Hive's server stopped before it was ready (exit ${code}).` +
-          (errors.length ? `\n\n${errors.join("\n")}` : ""),
-      );
-    });
-  });
-}
-
-/** Kills a process and everything it started. */
-export function stopTree(child: ChildProcess): void {
-  if (!child || child.exitCode !== null || child.signalCode) return;
-  if (process.platform === "win32") {
-    try {
-      spawnSync("taskkill", ["/pid", String(child.pid), "/t", "/f"], {
-        stdio: "ignore",
-      });
-    } catch {
-      child.kill();
-    }
-    return;
+  // The environment is set before the server is loaded: the server reads
+  // it while it starts, not while it is imported.
+  for (const [key, value] of Object.entries(appEnvironment(dataDir, env))) {
+    if (value !== undefined) process.env[key] = value;
   }
-  child.kill("SIGTERM");
+
+  const entry = serverEntryPath(appRoot, packaged);
+
+  let serverModule: HiveServerModule;
+  try {
+    serverModule = loadServer(entry);
+  } catch (err) {
+    throw new Error(
+      `Hive's server could not be loaded from ${entry}.\n\n${describe(err)}`,
+    );
+  }
+
+  // A machine with no agent CLI installed is not a broken app: the window
+  // still opens, the settings page still works, and the person can
+  // install a CLI from there.
+  const server = await serverModule.startHiveServer({
+    requireHarnesses: false,
+  });
+
+  return {
+    url: server.url,
+    port: server.port,
+    stop: () => server.stop(),
+  };
 }
 
 function describe(err: unknown): string {

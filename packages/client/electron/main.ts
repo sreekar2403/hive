@@ -16,9 +16,9 @@ let mainWindow: BrowserWindow | null = null;
  * Where the Hive server is.
  *
  * In development the launcher starts the server and passes the address
- * in. The installed app starts the server itself and learns the address
- * from the CLI, so it cannot be known until then — which is why the
- * renderer asks for it rather than having it baked in.
+ * in. The installed app starts the server itself, and the server takes a
+ * free port — so the address cannot be known until then, which is why
+ * the renderer asks for it rather than having it baked in.
  */
 let apiBase = "";
 
@@ -144,14 +144,16 @@ app.whenReady().then(async () => {
   globalShortcut.register("CommandOrControl+Shift+I", toggleDevTools);
 
   if (process.env.NODE_ENV !== "development") {
-    // The installed app has no dev server and no fixed port: it starts
-    // Hive's server and follows it wherever it lands.
+    // The installed app has no dev server, no fixed port and no `hive`
+    // command to ask: it carries its own server, starts it here, and
+    // follows it wherever it lands.
     try {
       server = await startHiveServer({
-        // Tells the server that it is running under the installed app, so
-        // it leaves update notices to the app's own updater. The checkout's
-        // notice says "git pull", which is nonsense here.
-        env: { HIVE_INSTALLED_APP: "1" },
+        // The install directory is read-only and gets replaced by every
+        // update, so the app's data lives in the user's own directory.
+        dataDir: app.getPath("userData"),
+        appRoot: app.getAppPath(),
+        packaged: app.isPackaged,
       });
       apiBase = server.url;
     } catch (err) {
@@ -186,9 +188,8 @@ app.whenReady().then(async () => {
 
 app.on("will-quit", () => {
   globalShortcut.unregisterAll();
-  // Only a server this app started is ours to stop. One that was already
-  // running belongs to somebody else.
-  if (server?.mode === "started") server.stop();
+  // The server lives inside this app, so it goes down with it.
+  server?.stop();
 });
 
 app.on("window-all-closed", () => {
