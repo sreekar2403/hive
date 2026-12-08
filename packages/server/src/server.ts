@@ -8,6 +8,7 @@ import path from "path";
 import fs from "fs";
 import { Orchestrator } from "./orchestrator";
 import { Config } from "./config";
+import { configPathIsExplicit } from "./dataPaths";
 import { SharedMemory } from "./sharedMemory";
 import { Harness } from "@hive/shared/harness";
 
@@ -57,6 +58,9 @@ import {
 } from "./chatSessions";
 import { registerTaskSession } from "./telemetry";
 import { assertBindingIsSafe, authMiddleware, corsOptions } from "./auth";
+import { apiVersionShim } from "./apiVersion";
+import { LISTENING_PREFIX, serverUrl } from "./listening";
+import { listenOnFreePort } from "./portFallback";
 import { getDb } from "./db/database";
 import { getConfigPath } from "./config";
 import { runGit } from "./branches";
@@ -85,16 +89,24 @@ class HiveServer {
     setGenerateDeps({ config, harnesses });
   }
 
-  async start(): Promise<void> {
+  /**
+   * Starts listening, and says where.
+   *
+   * The port is a preference, not a promise, so the port that comes back
+   * is the one the server actually got — callers follow it rather than
+   * assuming the one they asked for.
+   */
+  async start(): Promise<{ port: number; url: string }> {
     const app = this.app;
 
     // Log the resolved config path so operators can see which
     // hive.config.json is in effect. Warn if process.cwd() differs from
     // the config's directory — starting from elsewhere silently loads a
-    // different (or no) config.
+    // different (or no) config. An app that says where its config lives
+    // is not drifting, so it gets no warning.
     const configPath = getConfigPath();
     console.log(`Using config: ${configPath}`);
-    if (path.dirname(configPath) !== process.cwd()) {
+    if (!configPathIsExplicit() && path.dirname(configPath) !== process.cwd()) {
       console.warn(
         `[config] hive.config.json resolved from ${configPath}, but ` +
           `process.cwd() is ${process.cwd()}. Start Hive from the repo root ` +
@@ -151,10 +163,7 @@ class HiveServer {
     // clients and MCP clients keep working after the versioned mount.
     // Placed before auth so unauthenticated callers are redirected rather
     // than rejected with 401.
-    app.use("/api", (req, res) => {
-      if (req.path.startsWith("/api/v1")) return;
-      res.redirect(308, req.originalUrl.replace(/^\/api/, "/api/v1"));
-    });
+    app.use("/api", apiVersionShim);
     app.use(authMiddleware(this.config));
     app.use(express.static(publicDir));
 
@@ -545,37 +554,38 @@ class HiveServer {
       res.json({ status: "ok" });
     });
 
-    const port = this.config.server.port;
     const host = this.config.server.host;
     // Fails fast rather than quietly exposing shell access to the network.
     assertBindingIsSafe(this.config);
     this.server = http.createServer(app);
 
-    // Without a listener here, a busy port surfaces as an unhandled 'error'
-    // event and a raw stack trace. Say what happened and how to fix it.
+    // The port is a preference, not a promise: a busy port moves the
+    // server along rather than killing it (see portFallback.ts).
+    const port = await listenOnFreePort(
+      this.server,
+      this.config.server.port,
+      host,
+    );
+
+    // Now that the server is listening, a later error is a real error.
     this.server.on("error", (err: NodeJS.ErrnoException) => {
-      if (err.code === "EADDRINUSE") {
-        console.error(
-          `Port ${port} is already in use — another Hive server is probably still running.\n` +
-            `  Find it:  netstat -ano | findstr :${port}\n` +
-            `  Stop it:  taskkill /PID <pid> /F\n` +
-            `  Or run Hive on a different port:  PORT=3002 pnpm dev:server`,
-        );
-      } else {
-        console.error(`Server failed to start: ${err.message}`);
-      }
+      console.error(`Server failed to start: ${err.message}`);
       process.exit(1);
     });
 
-    this.server.listen(port, host, () => {
-      const scope = this.config.server.authToken
-        ? "token required"
-        : "no token — loopback only";
-      console.log(`Hive server running on http://${host}:${port} (${scope})`);
-      recoverInterruptedRuns();
-      startCronRunner();
-      this.stopUpdateWatcher = startUpdateWatcher();
-    });
+    const scope = this.config.server.authToken
+      ? "token required"
+      : "no token — loopback only";
+    console.log(`Hive server running on http://${host}:${port} (${scope})`);
+    // A line a program can read. The launcher takes the port the server
+    // actually got rather than the one it asked for — the server moves on
+    // when a port is busy, and the client has to follow it there.
+    console.log(`${LISTENING_PREFIX} ${serverUrl(host, port)}`);
+    recoverInterruptedRuns();
+    startCronRunner();
+    this.stopUpdateWatcher = startUpdateWatcher();
+
+    return { port, url: serverUrl(host, port) };
   }
 
   private stopUpdateWatcher: (() => void) | null = null;

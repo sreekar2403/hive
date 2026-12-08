@@ -14,6 +14,8 @@ export default tseslint.config(
       "**/*.tsbuildinfo",
       ".hive-cache/**",
       "storage/**",
+      // The staged app: a copy of the workspace, built for the installer.
+      "packages/client/.stage-app/**",
     ],
   },
   js.configs.recommended,
@@ -46,13 +48,29 @@ export default tseslint.config(
   },
   {
     // Plain CommonJS node scripts: start-server.js and the hive launcher.
-    files: ["*.js", "bin/*.js"],
+    files: ["*.js", "bin/*.js", "bin/**/*.js"],
     languageOptions: {
       globals: globals.node,
       sourceType: "commonjs",
     },
     rules: {
       "@typescript-eslint/no-require-imports": "off",
+    },
+  },
+  {
+    // The launcher's tests are ES modules: vitest cannot be require()d.
+    files: ["bin/**/*.test.js"],
+    languageOptions: {
+      globals: globals.node,
+      sourceType: "module",
+    },
+  },
+  {
+    // The packaging script: an ES module that runs under plain node.
+    files: ["packages/client/scripts/**/*.mjs"],
+    languageOptions: {
+      globals: globals.node,
+      sourceType: "module",
     },
   },
 );

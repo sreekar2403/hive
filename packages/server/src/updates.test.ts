@@ -119,6 +119,34 @@ describe("checkForUpdate", () => {
     expect(status.error).toBeNull();
   });
 
+  it("keeps quiet inside the installed app", async () => {
+    // The installed app updates itself through electron-updater. Telling
+    // somebody to `git pull` inside an installed copy would be nonsense,
+    // and the app's own notice is the one that matters there.
+    const { impl, calls } = fakeGitHub({
+      "/releases/latest": { body: { tag_name: "v0.2.0" } },
+      "/compare/": { body: { ahead_by: 12 } },
+      "repos/o/r": REPO_ROUTE,
+    });
+    process.env.HIVE_INSTALLED_APP = "1";
+
+    try {
+      const status = await checkForUpdate({
+        repo: "o/r",
+        local: LOCAL,
+        fetchImpl: impl,
+      });
+
+      expect(status.updateAvailable).toBe(false);
+      expect(status.source).toBe("none");
+      expect(status.error).toBeNull();
+      // It did not even ask GitHub.
+      expect(calls).toEqual([]);
+    } finally {
+      delete process.env.HIVE_INSTALLED_APP;
+    }
+  });
+
   it("still flags upstream commits when no release exists", async () => {
     const { impl } = fakeGitHub({
       "/compare/": { body: { ahead_by: 3 } },

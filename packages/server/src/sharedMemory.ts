@@ -1,6 +1,7 @@
 import * as fs from "fs";
 import * as path from "path";
 import { Config } from "./config";
+import { cacheDir as cacheDirFor } from "./dataPaths";
 
 export interface SharedMemoryEntry {
   key: string;
@@ -39,7 +40,7 @@ export class SharedMemory {
   private cacheDir: string;
 
   constructor(config: Config) {
-    this.cacheDir = config.storage.cacheDir;
+    this.cacheDir = cacheDirFor(config.storage.cacheDir);
     this.ensureDir();
   }
 

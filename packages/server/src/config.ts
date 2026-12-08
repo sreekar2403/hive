@@ -1,5 +1,5 @@
-import * as path from "path";
 import * as fs from "fs";
+import { configFilePath as resolveConfigPath } from "./dataPaths";
 
 /**
  * Every CLI Hive knows how to drive. Adding one here is the type-level half
@@ -452,8 +452,7 @@ export function loadConfig(configPath?: string): Config {
 
   const config = createDefaultConfig();
 
-  const configFilePath =
-    configPath || path.join(process.cwd(), "hive.config.json");
+  const configFilePath = resolveConfigPath(configPath);
   let foundFile = false;
   try {
     if (fs.existsSync(configFilePath)) {
@@ -579,7 +578,7 @@ function startConfigWatch(configFilePath: string): void {
 
 /** Resolves the on-disk path hive.config.json is read from and saved to. */
 export function getConfigPath(configPath?: string): string {
-  return configPath || path.join(process.cwd(), "hive.config.json");
+  return resolveConfigPath(configPath);
 }
 
 /**

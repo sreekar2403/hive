@@ -21,9 +21,26 @@
 
 const { spawn, spawnSync } = require("child_process");
 const http = require("http");
-const net = require("net");
 const fs = require("fs");
 const path = require("path");
+const {
+  LISTENING_PREFIX,
+  SERVER_MODE_ATTACHED,
+  SERVER_MODE_PREFIX,
+  SERVER_MODE_STARTED,
+  findFreePort,
+  forgetRuntimeEntries,
+  getJson,
+  hiveIsListening,
+  isHiveUi,
+  isMachineLine,
+  liveEntries,
+  parseListeningLine,
+  portInUse,
+  readRuntimeFile,
+  runtimeFilePath,
+  writeRuntimeFile,
+} = require("./lib/net");
 
 const ROOT = path.resolve(__dirname, "..");
 const CLIENT = path.join(ROOT, "packages", "client");
@@ -53,6 +70,17 @@ function note(message) {
   console.log(`${amber("hive")} ${message}`);
 }
 
+/**
+ * A line a program can read.
+ *
+ * The desktop app starts this launcher as a child process and has to learn
+ * where the server ended up. The human-readable lines are prefixed and
+ * coloured, so they are no use to a parser; these are not.
+ */
+function machine(text) {
+  process.stdout.write(`${text}\n`);
+}
+
 function fail(message, hint) {
   console.error(`${red("hive")} ${message}`);
   if (hint) console.error(`     ${dim(hint)}`);
@@ -62,8 +90,14 @@ function fail(message, hint) {
   process.exit(1);
 }
 
-/** Streams a child's output line by line under a fixed label. */
-function pipeOutput(child, label, colorise) {
+/**
+ * Streams a child's output line by line under a fixed label.
+ *
+ * Machine-readable lines are swallowed rather than printed with the
+ * prefix: the launcher re-emits them itself, unprefixed, so a program
+ * reading this launcher's stdout finds them where it expects.
+ */
+function pipeOutput(child, label, colorise, onLine, filter) {
   const prefix = `${colorise(label.padEnd(6))} `;
   const forward = (stream, out) => {
     if (!stream) return;
@@ -72,10 +106,16 @@ function pipeOutput(child, label, colorise) {
       buffered += chunk.toString();
       const lines = buffered.split(/\r?\n/);
       buffered = lines.pop() ?? "";
-      for (const line of lines) out.write(`${prefix}${line}\n`);
+      for (const line of lines) {
+        if (!filter?.(line)) out.write(`${prefix}${line}\n`);
+        onLine?.(line);
+      }
     });
     stream.on("end", () => {
-      if (buffered.trim()) out.write(`${prefix}${buffered}\n`);
+      if (buffered.trim()) {
+        if (!filter?.(buffered)) out.write(`${prefix}${buffered}\n`);
+        onLine?.(buffered);
+      }
     });
   };
   forward(child.stdout, process.stdout);
@@ -221,32 +261,6 @@ function get(url, timeoutMs = 1500) {
   });
 }
 
-/** GET with auth headers, returns { statusCode, body } or null on error. */
-function getJson(url, token, timeoutMs = 1500) {
-  return new Promise((resolve) => {
-    const req = http.get(
-      url,
-      {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-      },
-      (res) => {
-        let data = "";
-        res.on("data", (chunk) => {
-          data += chunk;
-        });
-        res.on("end", () => {
-          resolve({
-            statusCode: res.statusCode ?? 0,
-            body: data,
-          });
-        });
-      },
-    );
-    req.setTimeout(timeoutMs, () => req.destroy());
-    req.on("error", () => resolve(null));
-  });
-}
-
 /** POST with JSON body, return status code. */
 function post(url, body, token, timeoutMs = 1500) {
   return new Promise((resolve) => {
@@ -306,36 +320,7 @@ function put(url, body, token, timeoutMs = 1500) {
 }
 
 /** True when a Hive server — not just anything — answers on this port. */
-async function hiveIsListening(port) {
-  return (await get(`http://127.0.0.1:${port}/health`)) === 200;
-}
-
-function probe(port, host) {
-  return new Promise((resolve) => {
-    const socket = net.connect({ port, host });
-    const done = (result) => {
-      socket.destroy();
-      resolve(result);
-    };
-    socket.setTimeout(700, () => done(false));
-    socket.on("connect", () => done(true));
-    socket.on("error", () => done(false));
-  });
-}
-
-/**
- * Both loopback families, because they are not interchangeable here:
- * Vite binds IPv6 loopback only ([::1]:3000), while the API server binds
- * dual-stack. Probing 127.0.0.1 alone waits forever for a UI that is
- * already up.
- */
-async function portInUse(port) {
-  const results = await Promise.all([
-    probe(port, "127.0.0.1"),
-    probe(port, "::1"),
-  ]);
-  return results.some(Boolean);
-}
+// `hiveIsListening` and `portInUse` live in ./lib/net so they can be tested.
 
 async function waitFor(check, { label, timeoutMs = 60000, everyMs = 250 }) {
   const deadline = Date.now() + timeoutMs;
@@ -354,7 +339,20 @@ async function waitFor(check, { label, timeoutMs = 60000, everyMs = 250 }) {
 const children = [];
 let shuttingDown = false;
 
-function launch(name, args, { cwd, env, colorise }) {
+/**
+ * A handle that keeps the process alive while it waits for something.
+ *
+ * A promise that never settles does not: Node exits when the event loop
+ * has nothing left in it, so "wait forever" needs a real handle, not an
+ * unresolved await.
+ */
+let keepAlive = null;
+
+function waitForever() {
+  keepAlive = setInterval(() => {}, 1 << 30);
+}
+
+function launch(name, args, { cwd, env, colorise, onLine, filter }) {
   const child = spawn(process.execPath, args, {
     cwd,
     env: { ...process.env, ...env },
@@ -362,7 +360,7 @@ function launch(name, args, { cwd, env, colorise }) {
     windowsHide: true,
   });
   child.on("error", (err) => fail(`Could not start ${name}: ${err.message}`));
-  pipeOutput(child, name, colorise);
+  pipeOutput(child, name, colorise, onLine, filter);
   children.push({ name, child });
   return child;
 }
@@ -389,6 +387,22 @@ function shutdown(code = 0) {
   shuttingDown = true;
   note("shutting down…");
   stopChildren();
+  if (keepAlive) {
+    clearInterval(keepAlive);
+    keepAlive = null;
+  }
+  // The run is over: its own entries are stale, and leaving them would
+  // make `hive stop` report processes that are already gone. Anybody
+  // else's entries stay — another launcher may be running out of this
+  // same checkout.
+  try {
+    forgetRuntimeEntries(runtimeFilePath(ROOT), [
+      process.pid,
+      ...children.map(({ child }) => child.pid),
+    ]);
+  } catch {
+    // No record, or already removed.
+  }
   // Give the kills a moment to land before the process object goes away.
   setTimeout(() => process.exit(code), 250);
 }
@@ -417,26 +431,40 @@ function requireTool(key, hint) {
 
 const INSTALL_HINT = `Run \`pnpm install\` in ${ROOT}`;
 
+/**
+ * Starts the API server and returns where it ended up.
+ *
+ * The port it asked for is a preference. If it is busy the server moves
+ * on and says so on a line the launcher can read — so the launcher has to
+ * wait for that line rather than assume the port it passed in.
+ *
+ * Either way the launcher announces the address on its own stdout, in a
+ * form a program can read. The desktop app starts this launcher and needs
+ * to know where the server went without guessing.
+ */
 async function startServer(options) {
   if (await hiveIsListening(options.apiPort)) {
     note(`reusing the server already on ${bold(String(options.apiPort))}`);
-    return null;
-  }
-  if (await portInUse(options.apiPort)) {
-    fail(
-      `Port ${options.apiPort} is busy, and whatever holds it isn't a Hive server.`,
-      `Free it with \`hive stop\`, or pick another port: \`hive --port 3005\``,
-    );
+    const url = `http://127.0.0.1:${options.apiPort}`;
+    machine(`${LISTENING_PREFIX} ${url}`);
+    machine(`${SERVER_MODE_PREFIX} ${SERVER_MODE_ATTACHED}`);
+    return { baseUrl: url, child: null, mode: SERVER_MODE_ATTACHED };
   }
 
   const tsx = requireTool("tsx", INSTALL_HINT);
   const entry = path.join(ROOT, "packages", "server", "src", "index.ts");
+  let listening = null;
   const child = launch("server", [tsx, entry], {
     // The server resolves hive.config.json and its storage against the
     // working directory, so this has to be the repo root.
     cwd: ROOT,
     env: { PORT: String(options.apiPort) },
     colorise: green,
+    onLine: (line) => {
+      listening = listening ?? parseListeningLine(line);
+    },
+    // The launcher says this itself, without a prefix.
+    filter: isMachineLine,
   });
 
   child.on("exit", (code) => {
@@ -444,44 +472,61 @@ async function startServer(options) {
     fail(`The server stopped (exit ${code}).`);
   });
 
-  await waitFor(() => hiveIsListening(options.apiPort), {
+  await waitFor(() => listening !== null, {
     label: "The API server",
     timeoutMs: 45000,
   });
-  note(`api    ${bold(`http://localhost:${options.apiPort}`)}`);
-  return child;
+
+  const { url, port } = listening;
+  if (port !== options.apiPort) {
+    note(
+      `port ${options.apiPort} was busy - the server took ${bold(String(port))} instead`,
+    );
+  }
+  note(`api    ${bold(url)}`);
+  machine(`${LISTENING_PREFIX} ${url}`);
+  machine(`${SERVER_MODE_PREFIX} ${SERVER_MODE_STARTED}`);
+  return { baseUrl: url, child, mode: SERVER_MODE_STARTED };
 }
 
+/**
+ * Starts the Vite dev server and returns the URL it is on.
+ *
+ * A port already in use is only reused when the thing on it says it is
+ * Hive's UI. Anything else — a leftover project, a stray framework — is
+ * stepped around rather than loaded into Hive's window.
+ */
 async function startUi(options) {
   if (await portInUse(options.uiPort)) {
-    note(`reusing the UI already on ${bold(String(options.uiPort))}`);
-    return null;
+    if (await isHiveUi(options.uiPort)) {
+      note(`reusing the UI already on ${bold(String(options.uiPort))}`);
+      return { url: `http://localhost:${options.uiPort}`, child: null };
+    }
+    note(`something else holds port ${options.uiPort} - moving the UI along`);
   }
 
+  const uiPort = await findFreePort(options.uiPort);
   const vite = requireTool("vite", INSTALL_HINT);
-  const child = launch(
-    "ui",
-    [vite, "--port", String(options.uiPort), "--strictPort"],
-    {
-      cwd: CLIENT,
-      // Lets `--port` actually mean something: the UI talks to whichever
-      // API port this run chose.
-      env: { VITE_API_BASE: `http://localhost:${options.apiPort}` },
-      colorise: blue,
-    },
-  );
+  const child = launch("ui", [vite, "--port", String(uiPort), "--strictPort"], {
+    cwd: CLIENT,
+    // Lets `--port` actually mean something: the UI talks to whichever
+    // API port this run chose.
+    env: { VITE_API_BASE: options.apiBase },
+    colorise: blue,
+  });
 
   child.on("exit", (code) => {
     if (shuttingDown) return;
     fail(`The UI dev server stopped (exit ${code}).`);
   });
 
-  await waitFor(() => portInUse(options.uiPort), {
+  await waitFor(() => portInUse(uiPort), {
     label: "The UI dev server",
     timeoutMs: 60000,
   });
-  note(`ui     ${bold(`http://localhost:${options.uiPort}`)}`);
-  return child;
+  const url = `http://localhost:${uiPort}`;
+  note(`ui     ${bold(url)}`);
+  return { url, child };
 }
 
 /** Electron runs compiled JS; rebuild only when the sources are newer. */
@@ -519,8 +564,8 @@ function startWindow(options) {
     cwd: CLIENT,
     env: {
       NODE_ENV: "development",
-      HIVE_API_BASE: `http://localhost:${options.apiPort}`,
-      HIVE_UI_URL: `http://localhost:${options.uiPort}`,
+      HIVE_API_BASE: options.apiBase,
+      HIVE_UI_URL: options.uiUrl,
       ...(options.devtools ? { HIVE_DEVTOOLS: "1" } : {}),
     },
     colorise: magenta,
@@ -559,10 +604,72 @@ function pidsOnPort(port) {
   return [...pids];
 }
 
+/**
+ * `hive stop` — stops what this checkout started.
+ *
+ * The launcher writes down the pids it spawned, and this kills exactly
+ * those. The old behaviour scanned the ports and killed whatever held them,
+ * which meant `hive stop` could take down an unrelated project that
+ * happened to be on 3000.
+ *
+ * The port scan is still there as a fallback for a run whose record was
+ * lost, but it is only used when the record cannot be read at all — and it
+ * says so, rather than quietly killing a stranger.
+ */
 function stopCommand(options) {
-  // Both ports are scanned before anything is killed: a running `hive`
-  // takes its own UI down the moment the server dies, so scanning port by
-  // port would report only half of what it actually stopped.
+  const file = runtimeFilePath(ROOT);
+  const record = readRuntimeFile(file);
+  const entries = liveEntries(record);
+
+  if (entries.length > 0) {
+    // The launcher comes first in the record: killing it takes the whole
+    // tree with it, which is what we want. Anything left over is killed
+    // on its own.
+    const ordered = [
+      ...entries.filter((entry) => entry.name === "hive"),
+      ...entries.filter((entry) => entry.name !== "hive"),
+    ];
+    let stopped = 0;
+    for (const entry of ordered) {
+      const result =
+        process.platform === "win32"
+          ? spawnSync("taskkill", ["/pid", String(entry.pid), "/t", "/f"], {
+              stdio: "ignore",
+            })
+          : spawnSync("kill", ["-TERM", String(entry.pid)], {
+              stdio: "ignore",
+            });
+      if (result.status === 0) {
+        note(`stopped ${entry.name ?? "process"} (pid ${entry.pid})`);
+        stopped++;
+      }
+    }
+    try {
+      fs.unlinkSync(file);
+    } catch {
+      // Already gone; nothing to clean up.
+    }
+    if (stopped === 0) note("nothing of Hive's was still running.");
+    return;
+  }
+
+  if (record) {
+    // The record exists but nothing in it is alive: Hive is already down.
+    note("Hive was not running.");
+    try {
+      fs.unlinkSync(file);
+    } catch {
+      // Already gone.
+    }
+    return;
+  }
+
+  // No record at all — this run was started by something else (an older
+  // Hive, or a hand-run `pnpm dev:server`). Fall back to the ports, but
+  // say what is about to happen.
+  note(
+    `no record of a Hive run for this checkout — falling back to the ports ${options.apiPort} and ${options.uiPort}`,
+  );
   const targets = [];
   for (const port of [options.apiPort, options.uiPort]) {
     for (const pid of pidsOnPort(port)) targets.push({ pid, port });
@@ -732,6 +839,7 @@ async function doctorCommand(options) {
     );
   }
 
+  const record = readRuntimeFile(runtimeFilePath(ROOT));
   const [api, ui, ollama, lmstudio] = await Promise.all([
     hiveIsListening(options.apiPort),
     portInUse(options.uiPort),
@@ -742,10 +850,14 @@ async function doctorCommand(options) {
       .then((c) => c === 200)
       .catch(() => false),
   ]);
+  // The record knows the ports this checkout actually used; the defaults
+  // are only a guess.
+  const apiPort = Number(record?.apiPort) || options.apiPort;
+  const uiPort = Number(record?.uiPort) || options.uiPort;
   add(
     "info",
     "ports",
-    `api ${options.apiPort}: ${api ? "hive running" : "free"} · ui ${options.uiPort}: ${ui ? "in use" : "free"}`,
+    `api ${apiPort}: ${api ? "hive running" : "free"} · ui ${uiPort}: ${ui ? "in use" : "free"}`,
     ui && !api
       ? "Something else holds the UI port — `hive stop` or --ui-port."
       : undefined,
@@ -1150,23 +1262,80 @@ async function main() {
   }
 
   note(`starting from ${dim(ROOT)}`);
-  await startServer(options);
+  const server = await startServer(options);
+  // Everything downstream needs the port the server actually took.
+  options.apiBase = server.baseUrl;
+  options.apiPort = new URL(server.baseUrl).port;
 
   if (options.mode === "server") {
-    note("server only — Ctrl+C to stop.");
+    recordRun(options);
+    if (server.child) {
+      note("server only — Ctrl+C to stop.");
+    } else {
+      // Attached to a server somebody else started. Stay up so Ctrl+C
+      // means "detach", and so the desktop app has a child to watch.
+      note("attached to the server already running — Ctrl+C to detach.");
+      waitForever();
+    }
     return;
   }
 
-  await startUi(options);
+  const ui = await startUi(options);
+  options.uiUrl = ui.url;
+  options.uiPort = new URL(ui.url).port;
 
   if (options.mode === "web") {
-    note(
-      `open ${bold(`http://localhost:${options.uiPort}`)} — Ctrl+C to stop.`,
-    );
+    recordRun(options);
+    note(`open ${bold(ui.url)} — Ctrl+C to stop.`);
     return;
   }
 
   startWindow(options);
+  recordRun(options);
+}
+
+/**
+ * Writes down what this run started, so `hive stop` can stop exactly that
+ * and `hive doctor` can report the ports in use.
+ *
+ * The record is merged rather than replaced: two runs from one checkout
+ * (a `hive web` and a `hive server`, say) each have something to stop,
+ * and the second must not erase the first's entry.
+ */
+function recordRun(options) {
+  const file = runtimeFilePath(ROOT);
+  const previous = liveEntries(readRuntimeFile(file));
+  const mine = [
+    // The launcher itself is first: killing it takes its children with
+    // it, and it is the one that knows the tree is finished.
+    { name: "hive", pid: process.pid, port: null },
+    ...children.map(({ name, child }) => ({
+      name,
+      pid: child.pid,
+      port:
+        name === "server" ? Number(options.apiPort) : Number(options.uiPort),
+    })),
+  ];
+
+  const seen = new Set();
+  const processes = [...previous, ...mine].filter((entry) => {
+    if (seen.has(entry.pid)) return false;
+    seen.add(entry.pid);
+    return true;
+  });
+
+  try {
+    writeRuntimeFile(file, {
+      root: ROOT,
+      startedAt: new Date().toISOString(),
+      apiPort: Number(options.apiPort),
+      uiPort: Number(options.uiPort),
+      processes,
+    });
+  } catch (err) {
+    // A missing record only costs `hive stop` its precision.
+    note(`could not write the run record: ${err.message}`);
+  }
 }
 
 main().catch((err) => {
