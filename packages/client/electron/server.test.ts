@@ -1,12 +1,10 @@
-import { EventEmitter } from "node:events";
-import { PassThrough } from "node:stream";
-import { describe, expect, it } from "vitest";
+import * as path from "path";
+import { afterEach, describe, expect, it } from "vitest";
 import {
-  CLI_MISSING_MESSAGE,
-  hiveServerCommand,
-  parseListening,
-  parseMode,
+  appEnvironment,
+  serverEntryPath,
   startHiveServer,
+  type HiveServerModule,
 } from "./server";
 
 /**
@@ -17,168 +15,162 @@ import {
  * whether it does.
  */
 
-/** A child process that answers like the `hive` CLI. */
-class FakeChild extends EventEmitter {
-  stdout = new PassThrough();
-  stderr = new PassThrough();
-  pid = 4242;
-  exitCode: number | null = null;
-  signalCode: string | null = null;
-  killed = false;
+/** The environment keys the app sets, so a test can put them back. */
+const TOUCHED = [
+  "HIVE_DATA_DIR",
+  "HIVE_CONFIG_PATH",
+  "HIVE_INSTALLED_APP",
+] as const;
 
-  kill(): boolean {
-    this.killed = true;
-    this.exitCode = 0;
-    return true;
+const saved = new Map<string, string | undefined>();
+
+afterEach(() => {
+  for (const key of TOUCHED) {
+    const value = saved.get(key);
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
   }
+  saved.clear();
+});
+
+function rememberEnvironment() {
+  for (const key of TOUCHED) saved.set(key, process.env[key]);
 }
 
-function fakeSpawn(child: FakeChild) {
-  return (() => child) as unknown as typeof import("node:child_process").spawn;
+/** A server module that answers without starting anything. */
+function fakeModule(
+  overrides: Partial<HiveServerModule> = {},
+): HiveServerModule & { stopped: boolean } {
+  const module = {
+    stopped: false,
+    startHiveServer: async () => ({
+      port: 4321,
+      url: "http://127.0.0.1:4321",
+      stop: () => {
+        module.stopped = true;
+      },
+    }),
+    ...overrides,
+  };
+  return module;
 }
 
-describe("parseListening", () => {
-  it("reads the address the CLI announced", () => {
-    expect(parseListening("HIVE_LISTENING http://127.0.0.1:3017")).toBe(
-      "http://127.0.0.1:3017",
+describe("serverEntryPath", () => {
+  it("finds the server inside the packaged app", () => {
+    expect(serverEntryPath("C:\\app\\resources\\app.asar", true)).toBe(
+      path.join("C:\\app\\resources\\app.asar", "server", "start.js"),
     );
   });
 
-  it("ignores the lines around it", () => {
+  it("finds the built server in a checkout", () => {
     expect(
-      parseListening("hive HIVE_LISTENING http://127.0.0.1:3017"),
-    ).toBeNull();
-    expect(
-      parseListening("Hive server running on http://127.0.0.1:3017"),
-    ).toBeNull();
-    expect(parseListening("")).toBeNull();
-    expect(parseListening(undefined as unknown as string)).toBeNull();
-  });
-
-  it("ignores an address with no port", () => {
-    expect(parseListening("HIVE_LISTENING http://127.0.0.1")).toBeNull();
-  });
-
-  it("ignores something that is not an address", () => {
-    expect(parseListening("HIVE_LISTENING not-a-url")).toBeNull();
+      serverEntryPath(path.join("repo", "packages", "client"), false),
+    ).toBe(path.join("repo", "packages", "server", "dist", "start.js"));
   });
 });
 
-describe("parseMode", () => {
-  it("reads whether the CLI started the server", () => {
-    expect(parseMode("HIVE_SERVER_MODE started")).toBe("started");
-    expect(parseMode("HIVE_SERVER_MODE attached")).toBe("attached");
+describe("appEnvironment", () => {
+  it("puts the data where the user can keep it", () => {
+    const env = appEnvironment("/data/Hive");
+    expect(env.HIVE_DATA_DIR).toBe("/data/Hive");
+    expect(env.HIVE_CONFIG_PATH).toBe(
+      path.join("/data/Hive", "hive.config.json"),
+    );
   });
 
-  it("ignores anything else", () => {
-    expect(parseMode("HIVE_SERVER_MODE maybe")).toBeNull();
-    expect(parseMode("HIVE_SERVER_MODE")).toBeNull();
-    expect(parseMode("")).toBeNull();
-  });
-});
-
-describe("hiveServerCommand", () => {
-  it("runs the hive command", () => {
-    const command = hiveServerCommand("linux");
-    expect(command.command).toBe("hive");
-    expect(command.args).toEqual(["server"]);
+  it("tells the server that the app owns updates", () => {
+    expect(appEnvironment("/data/Hive").HIVE_INSTALLED_APP).toBe("1");
   });
 
-  it("goes through the shell on Windows", () => {
-    // npm link installs a .cmd shim, and Node will not execute a batch
-    // file directly.
-    expect(hiveServerCommand("win32").options.shell).toBe(true);
+  it("keeps the extra environment it is given", () => {
+    const env = appEnvironment("/data/Hive", { HIVE_DB_PATH: "/tmp/hive.db" });
+    expect(env.HIVE_DB_PATH).toBe("/tmp/hive.db");
   });
 });
 
 describe("startHiveServer", () => {
-  it("resolves with the address and the mode", async () => {
-    const child = new FakeChild();
-    const promise = startHiveServer({
-      spawnFn: fakeSpawn(child),
-      command: hiveServerCommand("linux"),
+  it("starts the server and says where it ended up", async () => {
+    rememberEnvironment();
+    const module = fakeModule();
+
+    const server = await startHiveServer({
+      dataDir: "/data/Hive",
+      appRoot: "/app",
+      loadServer: () => module,
     });
 
-    child.stdout.write("HIVE_LISTENING http://127.0.0.1:3017\n");
-    child.stdout.write("HIVE_SERVER_MODE started\n");
-
-    const server = await promise;
-    expect(server.url).toBe("http://127.0.0.1:3017");
-    expect(server.mode).toBe("started");
+    expect(server.url).toBe("http://127.0.0.1:4321");
+    expect(server.port).toBe(4321);
   });
 
-  it("waits for the mode line before it says the server is ready", async () => {
-    const child = new FakeChild();
-    let settled = false;
-    const promise = startHiveServer({
-      spawnFn: fakeSpawn(child),
-      command: hiveServerCommand("linux"),
-    }).then((server) => {
-      settled = true;
-      return server;
+  it("sets the data directory before the server is loaded", async () => {
+    rememberEnvironment();
+    let seen: string | undefined;
+
+    await startHiveServer({
+      dataDir: "/data/Hive",
+      appRoot: "/app",
+      loadServer: () => {
+        seen = process.env.HIVE_DATA_DIR;
+        return fakeModule();
+      },
     });
 
-    child.stdout.write("HIVE_LISTENING http://127.0.0.1:3017\n");
-    await new Promise((r) => setTimeout(r, 10));
-    expect(settled).toBe(false);
-
-    child.stdout.write("HIVE_SERVER_MODE started\n");
-    await promise;
-    expect(settled).toBe(true);
+    expect(seen).toBe("/data/Hive");
+    expect(process.env.HIVE_CONFIG_PATH).toBe(
+      path.join("/data/Hive", "hive.config.json"),
+    );
+    expect(process.env.HIVE_INSTALLED_APP).toBe("1");
   });
 
-  it("accepts a CLI that attached and then let go", async () => {
-    const child = new FakeChild();
-    const promise = startHiveServer({
-      spawnFn: fakeSpawn(child),
-      command: hiveServerCommand("linux"),
+  it("carries on when no agent CLI is installed", async () => {
+    rememberEnvironment();
+    let asked: { requireHarnesses?: boolean } | undefined;
+
+    await startHiveServer({
+      dataDir: "/data/Hive",
+      appRoot: "/app",
+      loadServer: () =>
+        fakeModule({
+          startHiveServer: async (options) => {
+            asked = options;
+            return {
+              port: 4321,
+              url: "http://127.0.0.1:4321",
+              stop: () => {},
+            };
+          },
+        }),
     });
 
-    child.stdout.write("HIVE_LISTENING http://127.0.0.1:3001\n");
-    child.stdout.write("HIVE_SERVER_MODE attached\n");
-    child.exitCode = 0;
-    child.emit("exit", 0);
-
-    const server = await promise;
-    expect(server.url).toBe("http://127.0.0.1:3001");
-    expect(server.mode).toBe("attached");
+    expect(asked?.requireHarnesses).toBe(false);
   });
 
-  it("explains that the CLI is missing when it cannot be run", async () => {
-    const child = new FakeChild();
-    const promise = startHiveServer({
-      spawnFn: fakeSpawn(child),
-      command: hiveServerCommand("linux"),
+  it("stops the server it started", async () => {
+    rememberEnvironment();
+    const module = fakeModule();
+
+    const server = await startHiveServer({
+      dataDir: "/data/Hive",
+      appRoot: "/app",
+      loadServer: () => module,
     });
+    server.stop();
 
-    child.emit("error", new Error("spawn hive ENOENT"));
-
-    await expect(promise).rejects.toThrow(CLI_MISSING_MESSAGE);
+    expect(module.stopped).toBe(true);
   });
 
-  it("shows the CLI's own error when it stops early", async () => {
-    const child = new FakeChild();
-    const promise = startHiveServer({
-      spawnFn: fakeSpawn(child),
-      command: hiveServerCommand("linux"),
-    });
+  it("says where the server was when it cannot be loaded", async () => {
+    rememberEnvironment();
 
-    child.stderr.write("Error: no harnesses available\n");
-    child.exitCode = 1;
-    child.emit("exit", 1);
-
-    await expect(promise).rejects.toThrow(/no harnesses available/);
-  });
-
-  it("gives up rather than waiting forever", async () => {
-    const child = new FakeChild();
-    const promise = startHiveServer({
-      spawnFn: fakeSpawn(child),
-      command: hiveServerCommand("linux"),
-      timeoutMs: 20,
-    });
-
-    await expect(promise).rejects.toThrow(/did not report an address/);
-    expect(child.killed).toBe(true);
+    await expect(
+      startHiveServer({
+        dataDir: "/data/Hive",
+        appRoot: "/app",
+        loadServer: () => {
+          throw new Error("Cannot find module 'express'");
+        },
+      }),
+    ).rejects.toThrow(/Cannot find module 'express'/);
   });
 });
