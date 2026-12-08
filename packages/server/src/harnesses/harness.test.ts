@@ -111,11 +111,11 @@ describe("Harness interface contract", () => {
 
   describe("resume support", () => {
     it("structured harnesses declare resume support, text CLIs do not", async () => {
-      const { CodexHarness } = await import("./codex");
-      const { GeminiHarness } = await import("./gemini");
-      const { CursorAgentHarness } = await import("./cursorAgent");
-      const { AiderHarness, CopilotHarness } = await import("./textCli");
-      const { OllamaDirectHarness } = await import("./ollamaDirect");
+      const { CodexHarness } = await import("./codex.js");
+      const { GeminiHarness } = await import("./gemini.js");
+      const { CursorAgentHarness } = await import("./cursorAgent.js");
+      const { AiderHarness, CopilotHarness } = await import("./textCli.js");
+      const { OllamaDirectHarness } = await import("./ollamaDirect.js");
 
       const resumable: Harness[] = [
         new ClaudeCodeHarness(),
@@ -142,7 +142,7 @@ describe("Harness interface contract", () => {
     });
 
     it("carries resumeSessionId on options and sessionId on results", async () => {
-      const { CodexHarness } = await import("./codex");
+      const { CodexHarness } = await import("./codex.js");
       const harness: Harness = new CodexHarness("/nonexistent/codex");
       const result = await harness.execute("test", {
         cwd: process.cwd(),

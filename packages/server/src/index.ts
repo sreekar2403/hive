@@ -1,50 +1,34 @@
-import { Config, loadConfig } from "./config";
-import { HiveServer } from "./server";
-import { registerHarnesses } from "./registerHarnesses";
+import { startHiveServer } from "./start";
 
+/**
+ * The `hive server` entry point.
+ *
+ * All the work is in start.ts, so the desktop app can start the same
+ * server without a console, a shell or a `hive` command on the PATH.
+ * This file is only the CLI around it.
+ */
 async function main() {
-  // Load configuration (defaults, layered with hive.config.json and PORT env var)
-  const config: Config = loadConfig();
-
-  // On a machine that has not been set up yet, everything installed is
-  // switched on so Hive works immediately; after setup, an installed-but-off
-  // harness is the user's decision (see syncHarnessAvailability inside).
-  const harnesses = await registerHarnesses(config, (line) =>
-    console.log(line),
-  );
-
-  if (harnesses.size === 0) {
-    console.error(
-      "No harnesses available. Install at least one agent CLI — opencode, " +
-        "claude, codex, gemini, cursor-agent, pi, aider, amp, goose, crush " +
-        "or copilot — and run `hive doctor` to check what this machine sees.",
-    );
-    process.exit(1);
-  }
-
-  // Start server
-  const server = new HiveServer(config, harnesses);
-  await server.start();
+  const server = await startHiveServer({ requireHarnesses: true });
 
   console.log(
-    `Hive started with ${harnesses.size} harnesses: ${Array.from(harnesses.keys()).join(", ")}`,
+    `Hive started with ${server.harnessIds.length} harnesses: ${server.harnessIds.join(", ")}`,
   );
 
   // Graceful shutdown
-  process.on("SIGINT", () => {
+  const shutdown = () => {
     console.log("Shutting down...");
     server.stop();
     process.exit(0);
-  });
+  };
 
-  process.on("SIGTERM", () => {
-    console.log("Shutting down...");
-    server.stop();
-    process.exit(0);
-  });
+  process.on("SIGINT", shutdown);
+  process.on("SIGTERM", shutdown);
 }
 
 main().catch((err) => {
-  console.error("Failed to start Hive:", err);
+  console.error(
+    "Failed to start Hive:",
+    err instanceof Error ? err.message : err,
+  );
   process.exit(1);
 });

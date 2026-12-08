@@ -8,6 +8,7 @@ import path from "path";
 import fs from "fs";
 import { Orchestrator } from "./orchestrator";
 import { Config } from "./config";
+import { configPathIsExplicit } from "./dataPaths";
 import { SharedMemory } from "./sharedMemory";
 import { Harness } from "@hive/shared/harness";
 
@@ -88,16 +89,24 @@ class HiveServer {
     setGenerateDeps({ config, harnesses });
   }
 
-  async start(): Promise<void> {
+  /**
+   * Starts listening, and says where.
+   *
+   * The port is a preference, not a promise, so the port that comes back
+   * is the one the server actually got — callers follow it rather than
+   * assuming the one they asked for.
+   */
+  async start(): Promise<{ port: number; url: string }> {
     const app = this.app;
 
     // Log the resolved config path so operators can see which
     // hive.config.json is in effect. Warn if process.cwd() differs from
     // the config's directory — starting from elsewhere silently loads a
-    // different (or no) config.
+    // different (or no) config. An app that says where its config lives
+    // is not drifting, so it gets no warning.
     const configPath = getConfigPath();
     console.log(`Using config: ${configPath}`);
-    if (path.dirname(configPath) !== process.cwd()) {
+    if (!configPathIsExplicit() && path.dirname(configPath) !== process.cwd()) {
       console.warn(
         `[config] hive.config.json resolved from ${configPath}, but ` +
           `process.cwd() is ${process.cwd()}. Start Hive from the repo root ` +
@@ -575,6 +584,8 @@ class HiveServer {
     recoverInterruptedRuns();
     startCronRunner();
     this.stopUpdateWatcher = startUpdateWatcher();
+
+    return { port, url: serverUrl(host, port) };
   }
 
   private stopUpdateWatcher: (() => void) | null = null;
