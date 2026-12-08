@@ -111,7 +111,7 @@ describe("executor linear walk", () => {
       },
       deps,
     );
-    const { getWorkflowRun } = await import("../db/workflowRuns");
+    const { getWorkflowRun } = await import("../db/workflowRuns.js");
     expect(getWorkflowRun(linearRunId)?.status).toBe("success");
     expect(getActiveRun("w1")).toBeNull();
     expect(files.get("out.md")).toContain("ack:Summarize llm-observability");
@@ -176,7 +176,7 @@ describe("control flow", () => {
       },
       deps,
     );
-    const { getWorkflowRun } = await import("../db/workflowRuns");
+    const { getWorkflowRun } = await import("../db/workflowRuns.js");
     const ran = getWorkflowRun(gateRunId)?.steps.map((s) => s.node_id) ?? [];
     expect(ran).toContain("n5");
     expect(ran).not.toContain("n4");
@@ -294,7 +294,7 @@ describe("control flow", () => {
 
 describe("run file paths", () => {
   it("passes absolute paths through and still cages relative escapes", async () => {
-    const { projectPath } = await import("./executor");
+    const { projectPath } = await import("./executor.js");
     const path = await import("node:path");
     // Build genuinely-absolute paths for the host platform: `C:/...` is
     // absolute on Windows but a relative path on POSIX, where resolving it
@@ -311,7 +311,7 @@ describe("run file paths", () => {
   });
 
   it("expands a directory pattern into its text files", async () => {
-    const { globProjectFiles } = await import("./executor");
+    const { globProjectFiles } = await import("./executor.js");
     const fs = await import("node:fs");
     const os = await import("node:os");
     const path = await import("node:path");
@@ -331,7 +331,7 @@ describe("run file paths", () => {
   });
 
   it("matches *.ext glob patterns (no double-dot extension)", async () => {
-    const { globProjectFiles } = await import("./executor");
+    const { globProjectFiles } = await import("./executor.js");
     const fs = await import("node:fs");
     const os = await import("node:os");
     const path = await import("node:path");
@@ -527,7 +527,7 @@ describe("web, memory and notify nodes", () => {
   });
 
   it("matches destructive commands on word boundaries", async () => {
-    const { matchesDestructive } = await import("./executor");
+    const { matchesDestructive } = await import("./executor.js");
     expect(matchesDestructive("rm -rf dist", ["rm"])).toBe(true);
     expect(matchesDestructive("confirm the platform ships", ["rm"])).toBe(
       false,

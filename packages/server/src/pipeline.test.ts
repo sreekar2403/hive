@@ -324,10 +324,7 @@ describe("detectTestCommand", () => {
 
   it("finds this repo's own test command", () => {
     // The repo root is three levels up from packages/server/src.
-    const root = new URL("../../..", import.meta.url).pathname.replace(
-      /^\/([A-Za-z]:)/,
-      "$1",
-    );
+    const root = path.resolve(__dirname, "..", "..", "..");
     expect(detectTestCommand(root)).toBe("pnpm test");
   });
 

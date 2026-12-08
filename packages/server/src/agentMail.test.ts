@@ -64,7 +64,7 @@ vi.mock("./db/database", () => ({
   }),
 }));
 
-const { briefingFor, inbox, send, thread } = await import("./agentMail");
+import { briefingFor, inbox, send, thread } from "./agentMail";
 
 describe("agentMail", () => {
   beforeEach(() => {
