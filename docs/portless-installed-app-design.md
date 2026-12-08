@@ -302,7 +302,17 @@ mistake the checkout update notice exists to avoid.
 tag and publishes it to the Releases page. The repo already has CI
 (`.github/workflows/ci.yml`: lint, typecheck, Prettier, and a test matrix)
 and a tag-triggered release workflow (`.github/workflows/release.yml`);
-the installer build is added alongside them.
+the installer build is added alongside them. CI builds the installer on
+every pull request too, and uploads it — the packaging is the deliverable,
+and the parts of it that can be wrong without anyone noticing (the server
+inside the archive, the dependency tree electron-builder collected) are
+only visible when the installer is built.
+
+The installer is named `Hive-Setup-<version>.exe`, and the name matters:
+`latest.yml` points at the asset by name, so an installer called
+`Hive Setup 0.1.0.exe` would leave the updater looking for a file that
+was never published. The blockmap is published beside it, so an update is
+a small download rather than the whole installer again.
 
 **The checkout's update notice stays.** `packages/server/src/updates.ts`
 answers "is there a newer Hive?" for a checkout install, where the honest

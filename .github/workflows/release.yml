@@ -72,10 +72,13 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       # `latest.yml` is what electron-updater reads. Without it the app
-      # can install an update but will never know one exists.
+      # can install an update but will never know one exists. The
+      # blockmap is what makes an update a small download instead of the
+      # whole installer again.
       - uses: softprops/action-gh-release@v2
         with:
           files: |
             packages/client/release/*.exe
+            packages/client/release/*.blockmap
             packages/client/release/latest*.yml
           fail_on_unmatched_files: false
