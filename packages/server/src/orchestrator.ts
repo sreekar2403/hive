@@ -290,6 +290,25 @@ export class Orchestrator {
     return Orchestrator.active;
   }
 
+  /**
+   * What the router would pick for this prompt, without running a model.
+   *
+   * The composer's ghost preview asks for this on every pause in typing, so
+   * it has to be cheap and offline. It gets the same brain hints and
+   * soul.md guidance the real route uses, but stops at the router's
+   * deterministic layers — no classifier, no LLM.
+   */
+  previewRouting(
+    prompt: string,
+    projectId: string | null = null,
+  ): RoutingResult {
+    const brain = this.brainForProject(projectId);
+    return this.router.preview(prompt, {
+      hints: brain.getRoutingHints(prompt),
+      soul: brain.getRoutingGuidance(),
+    });
+  }
+
   /** Harness ids registered at startup, in registration order. */
   getHarnessNames(): string[] {
     return Array.from(this.harnesses.keys());

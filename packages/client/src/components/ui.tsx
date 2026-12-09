@@ -6,6 +6,7 @@ import {
   type HTMLAttributes,
   type InputHTMLAttributes,
   type ReactNode,
+  type Ref,
   type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
 } from "react";
@@ -269,10 +270,17 @@ const FIELD_BASE =
   "transition-colors focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft " +
   "disabled:opacity-50";
 
+/**
+ * A text field.
+ *
+ * The `ref` is part of the props rather than a `forwardRef` wrapper: React
+ * 19 passes it through like any other prop, and the spread below hands it
+ * to the DOM node.
+ */
 export function Input({
   className,
   ...props
-}: InputHTMLAttributes<HTMLInputElement>) {
+}: InputHTMLAttributes<HTMLInputElement> & { ref?: Ref<HTMLInputElement> }) {
   return (
     <input
       className={cn(FIELD_BASE, "h-9 px-3 text-sm", className)}
