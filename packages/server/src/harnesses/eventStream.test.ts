@@ -7,6 +7,7 @@ import {
   OpenCodeParser,
   PiParser,
   PlainTextParser,
+  humanErrorText,
 } from "./eventStream";
 import type { HarnessEvent } from "@hive/shared/harness";
 
@@ -81,6 +82,38 @@ describe("OpenCodeParser", () => {
     const events = drain(parser, [whole.slice(0, 20), whole.slice(20)]);
     expect(events.filter((e) => e.type === "text")).toHaveLength(1);
     expect(parser.finalText()).toBe("split");
+  });
+});
+
+describe("humanErrorText", () => {
+  it("extracts the nested message from opencode's UnknownError envelope", () => {
+    const blob = {
+      name: "UnknownError",
+      data: { message: "Unexpected server error. Check server logs.", ref: "err_1" },
+    };
+    expect(humanErrorText(blob)).toBe(
+      "Unexpected server error. Check server logs.",
+    );
+    expect(humanErrorText(JSON.stringify(blob))).toBe(
+      "Unexpected server error. Check server logs.",
+    );
+  });
+
+  it("falls back to name, then trimmed text", () => {
+    expect(humanErrorText({ name: "AbortError" })).toBe("AbortError");
+    expect(humanErrorText("  plain failure  ")).toBe("plain failure");
+    expect(humanErrorText(undefined)).toBe("");
+  });
+
+  it("opencode error events carry the human message, not the JSON blob", () => {
+    const events = drain(new OpenCodeParser(), [
+      '{"type":"error","sessionID":"ses_1","error":{"name":"UnknownError","data":{"message":"Unexpected server error.","ref":"err_9"}}}\n',
+    ]);
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      type: "error",
+      text: "Unexpected server error.",
+    });
   });
 });
 

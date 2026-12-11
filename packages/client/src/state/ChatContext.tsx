@@ -175,10 +175,14 @@ function activityFor(
 function forStorage(events: ActivityEvent[]): ActivityEvent[] {
   return events
     .filter((e) => e.type !== "text")
-    .slice(-60)
+    .slice(-120)
     .map((e) => ({
       ...e,
-      text: e.text ? e.text.slice(0, 600) : undefined,
+      // Thinking is what people reopen a chat to read; give it more room
+      // than the generic 600-char text budget.
+      text: e.text
+        ? e.text.slice(0, e.type === "thinking" ? 2000 : 600)
+        : undefined,
       detail: e.detail ? e.detail.slice(0, 300) : undefined,
     }));
 }

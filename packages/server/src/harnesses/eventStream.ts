@@ -39,6 +39,37 @@ function trim(value: unknown, limit = MAX_DETAIL): string {
   return flat.length > limit ? `${flat.slice(0, limit)}…` : flat;
 }
 
+/**
+ * Extracts a human-readable message from structured CLI errors. OpenCode
+ * reports failures as `{"name":"UnknownError","data":{"message":"…"}}` —
+ * stringifying that whole blob is what landed in chat windows as raw JSON
+ * that looked like a random failure. Prefer the nested message wherever it
+ * lives; fall back to the trimmed stringify.
+ */
+export function humanErrorText(value: unknown, limit = 400): string {
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+      try {
+        return humanErrorText(JSON.parse(trimmed), limit);
+      } catch {
+        return trim(value, limit);
+      }
+    }
+    return trim(value, limit);
+  }
+  if (value && typeof value === "object") {
+    const o = value as Record<string, any>;
+    const nested = o.data?.message ?? o.message ?? o.error?.message ?? o.error;
+    if (nested !== undefined && nested !== value) {
+      return humanErrorText(nested, limit);
+    }
+    if (typeof o.name === "string") return trim(o.name, limit);
+    if (typeof o.type === "string") return trim(o.type, limit);
+  }
+  return trim(value, limit);
+}
+
 function safeStringify(value: unknown): string {
   try {
     return JSON.stringify(value) ?? "";
@@ -204,7 +235,9 @@ export class OpenCodeParser extends NdjsonParser {
       }
 
       case "error": {
-        const text = trim(part.message ?? entry.message ?? entry.error, 400);
+        const text = humanErrorText(
+          part.message ?? entry.message ?? entry.error,
+        );
         return text ? [event("error", { text })] : [];
       }
 
@@ -560,7 +593,7 @@ export class CodexParser extends NdjsonParser {
 
       case "error":
       case "stream_error": {
-        const text = trim(msg.message ?? msg.error, 400);
+        const text = humanErrorText(msg.message ?? msg.error);
         return text ? [event("error", { text })] : [];
       }
 

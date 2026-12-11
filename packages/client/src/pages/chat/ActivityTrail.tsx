@@ -33,6 +33,36 @@ function visible(events: ActivityEvent[]): ActivityEvent[] {
   return events.filter((e) => e.type !== "text");
 }
 
+/**
+ * Collapses runs of consecutive thinking events into one row. CLIs stream
+ * reasoning in two incompatible ways: cumulative snapshots (opencode emits
+ * the same reasoning part repeatedly with growing text — rendering every
+ * snapshot buries the trail in near-duplicates) and discrete blocks
+ * (Claude). A snapshot that starts with the previous text replaces it;
+ * anything else is a new block and is appended.
+ */
+export function mergeThinking(events: ActivityEvent[]): ActivityEvent[] {
+  const out: ActivityEvent[] = [];
+  for (const event of events) {
+    const prev = out[out.length - 1];
+    if (event.type === "thinking" && prev?.type === "thinking") {
+      const before = prev.text ?? "";
+      const next = event.text ?? "";
+      prev.text = next.startsWith(before)
+        ? next
+        : [before, next].filter(Boolean).join("\n");
+      continue;
+    }
+    out.push({ ...event });
+  }
+  return out;
+}
+
+/** Thinking earns more room than a tool detail line before truncating. */
+export function rowBodyLimit(type: string): number {
+  return type === "thinking" ? 600 : 140;
+}
+
 export function ActivityTrail({
   events,
   live,
@@ -40,8 +70,16 @@ export function ActivityTrail({
   events: ActivityEvent[];
   live?: boolean;
 }) {
-  const rows = visible(events);
-  const [open, setOpen] = useState(Boolean(live));
+  const rows = mergeThinking(visible(events));
+  // Open while live, and open by default for short finished trails — the
+  // thinking is the part people come back to read. Long finished trails
+  // stay folded behind the summary line. `override` is only set once the
+  // user actually toggles; until then openness derives from live/length,
+  // so a trail mounted mid-run (live arriving after mount) opens too.
+  const [override, setOverride] = useState<boolean | null>(null);
+  const open = override ?? (Boolean(live) || rows.length <= 12);
+  const setOpen = (updater: (v: boolean) => boolean) =>
+    setOverride(updater(open));
 
   if (rows.length === 0) return null;
 
@@ -90,7 +128,8 @@ function ActivityRow({ event }: { event: ActivityEvent }) {
     event.type === "usage"
       ? formatUsage(event)
       : (event.text ?? event.detail ?? "");
-  const long = body.length > 140;
+  const limit = rowBodyLimit(event.type);
+  const long = body.length > limit;
 
   return (
     <li className="flex items-start gap-1.5 text-[11px] leading-relaxed">
@@ -128,7 +167,7 @@ function ActivityRow({ event }: { event: ActivityEvent }) {
               event.type === "thinking" && "italic",
             )}
           >
-            {expanded || !long ? body : `${body.slice(0, 140)}…`}
+            {expanded || !long ? body : `${body.slice(0, limit)}…`}
             {long ? (
               <button
                 onClick={() => setExpanded((e) => !e)}
