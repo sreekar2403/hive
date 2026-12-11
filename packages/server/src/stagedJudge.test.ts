@@ -10,6 +10,11 @@ import type {
 } from "@hive/shared/harness";
 import { Orchestrator, pickJudgeHarness } from "./orchestrator";
 import { createDefaultConfig, type Config } from "./config";
+import {
+  getCanonTask,
+  listCanonTasksBySession,
+  listCanonVerifications,
+} from "./db/canonicalTasks";
 
 /**
  * The staged pipeline's independent judge (HIVE_V2_PLAN.md §5): the review
@@ -159,6 +164,20 @@ describe("staged pipeline independent judge", () => {
     expect(judge.prompts).toHaveLength(1);
     expect(judge.prompts[0]).toContain("append a line to the readme");
     expect(judge.prompts[0]).toContain("writer change");
+
+    // Canonical record: judge pass + no mechanical checks (fixture repo has
+    // no detectable test command) + human pending ⇒ tier caps at reviewed.
+    const [canon] = listCanonTasksBySession("j1");
+    expect(canon).toBeTruthy();
+    expect(getCanonTask(canon.id)?.status).toBe("review_required");
+    const [verification] = listCanonVerifications(canon.id);
+    expect(verification.tier).toBe("reviewed");
+    expect(verification.mechanical.state).toBe("none");
+    expect(verification.judge).toMatchObject({
+      state: "pass",
+      harness: "judge",
+    });
+    expect(verification.human.state).toBe("pending");
     // The writer was never asked to review its own work.
     expect(writer.prompts.join("\n")).not.toContain(
       "Review the change you just made",
@@ -186,6 +205,16 @@ describe("staged pipeline independent judge", () => {
     expect(finished.status).toBe("failed");
     expect(finished.error).toContain("Missing test coverage.");
     expect(judge.prompts).toHaveLength(1);
+
+    const [canon] = listCanonTasksBySession("j2");
+    expect(canon).toBeTruthy();
+    expect(getCanonTask(canon.id)?.status).toBe("failed");
+    const [verification] = listCanonVerifications(canon.id);
+    expect(verification.tier).toBe("failed");
+    expect(verification.judge).toMatchObject({
+      state: "fail",
+      harness: "judge",
+    });
   });
 
   it("does not fabricate independence when only the writer exists", async () => {

@@ -21,7 +21,15 @@ import { SecondBrain } from "./secondBrain";
 import { keywords } from "./secondBrain/categorize";
 import { createHarnessSynthesizer } from "./secondBrain/synthesizer";
 import { effectiveAgentLimit } from "./capacity";
-import { runPipeline, type StageName } from "./pipeline";
+import { runPipeline, detectTestCommand, type StageName } from "./pipeline";
+import {
+  appendCanonEvent,
+  createCanonTask,
+  recordCanonVerification,
+  transitionCanonTask,
+  type JudgeVerdict,
+  type MechanicalVerdict,
+} from "./db/canonicalTasks";
 import { runGit } from "./branches";
 import { briefingFor as mailBriefingFor } from "./agentMail";
 import { currentBranch } from "./gitUtils";
@@ -1331,6 +1339,37 @@ ${briefing.text}`
     // native session id.
     let implementHarness: string | null = null;
 
+    // Canonical record of this staged run (HIVE_V2_PLAN.md §3/D8): persisted
+    // alongside the legacy task so the verification tier and stage events
+    // survive a restart and can seed routing learning. Best-effort by
+    // design — bookkeeping must never fail a task it only observes.
+    let canonTaskId: string | null = null;
+    let judgeVerdict: JudgeVerdict = { state: "none" };
+    const recordCanon = (label: string, fn: () => void): void => {
+      try {
+        fn();
+      } catch (err) {
+        log("warn", "canonical", `Could not record ${label}`, {
+          taskId: task.id,
+          projectId: task.projectId,
+          context: {
+            error: err instanceof Error ? err.message : String(err),
+          },
+        });
+      }
+    };
+    recordCanon("canonical task creation", () => {
+      const canon = createCanonTask({
+        sessionId: task.sessionId,
+        projectId: task.projectId,
+        repoPath: cwd,
+        prompt: task.prompt,
+        approvalMode: "manual",
+      });
+      canonTaskId = canon.id;
+      transitionCanonTask(canon.id, "planning");
+    });
+
     const runStage = async (input: {
       stage: StageName;
       prompt: string;
@@ -1524,13 +1563,29 @@ ${briefing.text}`
           .find((line) => line.trim().length > 0)
           ?.trim() ?? "";
       if (/REQUEST_CHANGES/i.test(firstLine)) {
+        judgeVerdict = {
+          state: "fail",
+          harness: judgeHarness,
+          reason: text.slice(0, 400),
+        };
         return { approved: false, reason: text.slice(0, 400) };
       }
       if (/^APPROVE\b/i.test(firstLine)) {
+        judgeVerdict = {
+          state: "pass",
+          harness: judgeHarness,
+          reason: text.slice(0, 400),
+        };
         return { approved: true, reason: text.slice(0, 400) };
       }
       return null;
     };
+
+    recordCanon("canonical running transition", () => {
+      if (!canonTaskId) return;
+      transitionCanonTask(canonTaskId, "ready");
+      transitionCanonTask(canonTaskId, "running");
+    });
 
     const result = await runPipeline(task.prompt, runStage, {
       cwd,
@@ -1546,7 +1601,53 @@ ${briefing.text}`
           `${stage}: ${stageResult.reason}`,
           { taskId: task.id, projectId: task.projectId },
         );
+        recordCanon(`stage event ${stage}`, () => {
+          if (!canonTaskId) return;
+          appendCanonEvent(canonTaskId, {
+            type: `stage.${stage}`,
+            payload: {
+              verdict: stageResult.verdict,
+              reason: stageResult.reason,
+            },
+          });
+        });
       },
+    });
+
+    // Canonical verification (plan §5/D10): mechanical layer from the test
+    // stage (skipped ⇒ "none", which caps the tier at reviewed), judge layer
+    // from the independent verdict captured above, human layer still pending
+    // on this legacy path — so the tier honestly tops out at "reviewed"
+    // until a human acceptance action is wired to the canonical record.
+    recordCanon("canonical verification", () => {
+      if (!canonTaskId) return;
+      transitionCanonTask(canonTaskId, "verifying");
+      const testStage = result.stages.find((s) => s.stage === "test");
+      const mechanical: MechanicalVerdict =
+        testStage?.verdict === "passed" || testStage?.verdict === "failed"
+          ? {
+              state: testStage.verdict === "passed" ? "pass" : "fail",
+              checks: [
+                {
+                  command:
+                    pipelineConfig.testCommand ||
+                    detectTestCommand(cwd) ||
+                    "(detected test command)",
+                  exitCode: testStage.verdict === "passed" ? 0 : 1,
+                  outputTail: (testStage.output ?? "").slice(-2000),
+                },
+              ],
+            }
+          : { state: "none" };
+      recordCanonVerification(canonTaskId, {
+        mechanical,
+        judge: judgeVerdict,
+        human: { state: "pending" },
+      });
+      transitionCanonTask(
+        canonTaskId,
+        result.success ? "review_required" : "failed",
+      );
     });
 
     task.status = result.success ? "completed" : "failed";
