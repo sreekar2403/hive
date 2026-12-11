@@ -467,3 +467,20 @@ execution path does not), delivery ladder enforcement replacing fan-out auto-mer
 on the canonical path, Second Brain feedback redefinition (§5d — needs its own
 careful slice against the aggregated stats format), UI (§9 screens). Legacy paths
 remain fully functional behind the freeze (D4/D8).
+
+| Commit | Slice | Verification |
+|--------|-------|--------------|
+| `58e3ed8` | Project-centric home landing (replaces heatmap-hero dashboard): project header/switcher, operational counters, recent work, canonical staged runs (new `projectId` filter + `latest_tier` on the list API); sidebar Work/Advanced IA with Advanced collapsed by default (auto-opens on its routes); nav item renamed Dashboard → Project home | client tsc + build clean; server canonical suites pass |
+| `7552406` | Chat stability/visibility: structured CLI errors humanized at the parser (`humanErrorText` — opencode `UnknownError` JSON no longer dumps raw into chat); ActivityTrail merges cumulative thinking snapshots, opens by default for live/short trails, thinking truncates at 600 chars not 140; persisted activity keeps 120 events / 2000-char thinking | `eventStream.test` (+humanErrorText), `ActivityTrail.test` (merge/limits) |
+| `18a6ca8` | Settings simplification: new Overview landing section (six plain-language cards showing *current* values from the draft, one jump button each), nav grouped Start here / Agents / Behaviour / Advanced, default section models→overview, `approvalMode` control exposed in Execution (client pipeline type gained the field) | client tsc/lint/build clean; settings suites pass |
+| `5d1dc6b` | Workflow-builder blocker found live: agent nodes failed with `Invalid model reference: claude-sonnet-4` — stale seeded `defaultModel` values are bare names, invalid for opencode v2 (`provider/model` only). Defaults fixed (opencode/pi `""`, claude-code `"sonnet"`), adapter drops bare model refs with a warning instead of hard-failing | `argOrder.test` (+3); live workflow run then succeeded end-to-end (below) |
+| `753002d` | **YT Daily workflow** converted from the Grow AI_for_everyone session and registered in the real Hive DB: `reels` project + workflow (cron trigger → research agent → build agent → dry-run verify → **approval gate** → upload `private+publishAt`) + active daily 09:00 schedule. Definition saved at `docs/examples/yt-daily-workflow.json`. First live run (2026-12-11): research ✓ (llama.cpp MoE-SSD topic, deduped vs schedule), build ✓ (70.17s 1080×1920 render, REVIEW.md gates), dry-run ✓ (42 slots, new entry queued for 2026-12-12T14:00Z), **parked at approval** awaiting the human — nothing uploaded. | Live run `bb88c233` reached `waiting_approval`; artifacts verified on disk |
+
+Known limitation surfaced by the YT run: workflow approval waiters are
+in-memory only — restarting Hive while a run is parked at approval marks it
+interrupted and the approval cannot be resumed. The daily schedule therefore
+needs Hive running from production through approval (or a manual run). Fixing
+durable approval resume is a follow-up slice, not yet scheduled.
+
+Full suite after this round: **804 tests / 73 files pass**; `pnpm typecheck`
+(shared+server+client) clean; client production build clean.
