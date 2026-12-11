@@ -411,6 +411,15 @@ export class PiParser extends NdjsonParser {
  *
  * Newer builds emit the same payloads unwrapped, so `msg` is optional here:
  * a format change of that shape should cost nothing.
+ *
+ * codex-cli 0.146 (captured live 2026-12-11) changed shape again, to
+ * item-based events:
+ *   {"type":"thread.started","thread_id":"…"}
+ *   {"type":"turn.started"}
+ *   {"type":"item.started","item":{"id":"…","type":"command_execution","command":"…","status":"in_progress"}}
+ *   {"type":"item.completed","item":{"id":"…","type":"agent_message","text":"…"}}
+ *   {"type":"item.completed","item":{"id":"…","type":"command_execution","aggregated_output":"…","exit_code":0,"status":"completed"}}
+ *   {"type":"turn.completed","usage":{"input_tokens":…,"output_tokens":…}}
  */
 export class CodexParser extends NdjsonParser {
   protected handle(entry: any): HarnessEvent[] {
@@ -525,6 +534,30 @@ export class CodexParser extends NdjsonParser {
           : [];
       }
 
+      /* --- codex-cli 0.146 item-based shape (see class doc) --- */
+
+      case "thread.started":
+        return [event("status", { text: "Session started" })];
+
+      case "item.started":
+        return this.itemEvent(msg.item, "running");
+
+      case "item.completed":
+        return this.itemEvent(msg.item, "completed");
+
+      case "turn.completed": {
+        const usage = msg.usage ?? {};
+        const input = Number(usage.input_tokens ?? 0);
+        const output = Number(usage.output_tokens ?? 0);
+        if (!input && !output) return [];
+        this.totals = {
+          inputTokens: input,
+          outputTokens: output,
+          totalTokens: input + output,
+        };
+        return [event("usage", { usage: this.totals })];
+      }
+
       case "error":
       case "stream_error": {
         const text = trim(msg.message ?? msg.error, 400);
@@ -537,6 +570,101 @@ export class CodexParser extends NdjsonParser {
         return [];
       }
 
+      default:
+        return [];
+    }
+  }
+
+  /** Maps one 0.146 item (command_execution / agent_message / …) to events. */
+  private itemEvent(
+    item: any,
+    phase: "running" | "completed",
+  ): HarnessEvent[] {
+    if (!item || typeof item !== "object") return [];
+    const callId = typeof item.id === "string" ? item.id : undefined;
+    switch (item.type) {
+      case "agent_message": {
+        if (phase !== "completed") return [];
+        const text = item.text ?? item.message;
+        if (!text) return [];
+        this.texts.push(text);
+        return [event("text", { text })];
+      }
+      case "reasoning": {
+        const text =
+          item.text ??
+          (Array.isArray(item.summary) ? item.summary.join("\n") : "");
+        return text ? [event("thinking", { text })] : [];
+      }
+      case "command_execution":
+        return phase === "running"
+          ? [
+              event("tool", {
+                tool: "shell",
+                callId,
+                detail: trim(item.command),
+                status: "running",
+              }),
+            ]
+          : [
+              event("tool-result", {
+                tool: "shell",
+                callId,
+                detail: trim(item.aggregated_output ?? item.output),
+                status:
+                  item.exit_code === 0 ||
+                  (item.exit_code == null && item.status === "completed")
+                    ? "completed"
+                    : "failed",
+              }),
+            ];
+      case "file_change": {
+        const paths = (Array.isArray(item.changes) ? item.changes : [])
+          .map((c: any) => (typeof c === "string" ? c : c?.path))
+          .filter(Boolean)
+          .join(", ");
+        return phase === "running"
+          ? [
+              event("tool", {
+                tool: "apply_patch",
+                callId,
+                detail: trim(paths),
+                status: "running",
+              }),
+            ]
+          : [
+              event("tool-result", {
+                tool: "apply_patch",
+                callId,
+                detail: trim(paths),
+                status: item.status === "failed" ? "failed" : "completed",
+              }),
+            ];
+      }
+      case "mcp_tool_call":
+        return phase === "running"
+          ? [
+              event("tool", {
+                tool: item.tool ?? item.name ?? "mcp",
+                callId,
+                detail: trim(item.arguments ?? item.input),
+                status: "running",
+              }),
+            ]
+          : [
+              event("tool-result", {
+                tool: item.tool ?? item.name ?? "mcp",
+                callId,
+                detail: trim(item.result ?? item.output),
+                status: item.status === "failed" ? "failed" : "completed",
+              }),
+            ];
+      case "error": {
+        // Live builds emit informational items here (e.g. the skills-budget
+        // notice) — surface them as status, not as run errors.
+        const text = trim(item.message, 400);
+        return text ? [event("status", { text })] : [];
+      }
       default:
         return [];
     }
