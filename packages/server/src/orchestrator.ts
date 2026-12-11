@@ -239,6 +239,37 @@ export class ConcurrencyGate {
   }
 }
 
+/**
+ * Harnesses that can never be the staged pipeline's independent judge.
+ * The direct local-model harnesses produce text only — no repo tools — so
+ * they may advise (planning, classification, text review) but must never be
+ * the sole reviewer of a code change (HIVE_V2_PLAN.md D13).
+ */
+export const JUDGE_EXCLUDED_HARNESSES: ReadonlySet<string> = new Set([
+  "ollama-direct",
+  "lmstudio-direct",
+]);
+
+/**
+ * Picks the staged pipeline's independent judge: the first available harness
+ * that is not the implementer and not judge-excluded. Deterministic on
+ * purpose — registration order is the preference order, and an explainable
+ * pick beats spending a routing call (and its unpredictability) on review.
+ * Returns null when no independent judge exists (e.g. only the implementer
+ * is installed); the pipeline then keeps its heuristic verdict and must not
+ * pretend a self-review was independent.
+ */
+export function pickJudgeHarness(
+  available: string[],
+  implementer: string | null,
+): string | null {
+  return (
+    available.find(
+      (id) => id !== implementer && !JUDGE_EXCLUDED_HARNESSES.has(id),
+    ) ?? null
+  );
+}
+
 export class Orchestrator {
   // The Office floor (routes/agents.ts) needs a live view of whichever
   // Orchestrator HiveServer constructed, but doesn't own a reference to
@@ -1293,6 +1324,13 @@ ${briefing.text}`
     const cwd = context.cwd ?? process.cwd();
     const pipelineConfig = this.config.loop.pipeline;
 
+    // The harness that actually ran the most recent implement stage. The
+    // judge below must be a *different* harness — a self-review is not an
+    // independent verdict (HIVE_V2_PLAN.md §5). Captured from LoopState's
+    // currentHarness, which is set whether or not the CLI reported a
+    // native session id.
+    let implementHarness: string | null = null;
+
     const runStage = async (input: {
       stage: StageName;
       prompt: string;
@@ -1375,6 +1413,10 @@ ${briefing.text}`
       }
 
       endSpan(stageSpan, state.success ? "ok" : "failed");
+      if (input.stage === "implement") {
+        implementHarness =
+          state.currentHarness ?? state.sessionHarness ?? implementHarness;
+      }
       // Same write-back as the direct path: the chat's live session is
       // whatever the last stage ran in.
       if (state.sessionId && state.sessionHarness) {
@@ -1396,11 +1438,106 @@ ${briefing.text}`
       };
     };
 
+    // Independent judge for the review stage (HIVE_V2_PLAN.md §5): a
+    // different harness than the implementer, pinned for this run, with no
+    // conversation history, resume session, briefing or routing hints — a
+    // fresh context is the point. Returning null (no eligible judge, judge
+    // run failed, or unparseable verdict) leaves the pipeline's heuristic
+    // verdict standing, per pipeline.ts; it never fabricates independence.
+    const judge = async (input: {
+      prompt: string;
+      diff: string;
+      output: string;
+    }): Promise<{ approved: boolean; reason: string } | null> => {
+      const available = [...this.harnesses.keys()].filter((id) =>
+        harnessEnabled(this.config, id),
+      );
+      const judgeHarness = pickJudgeHarness(available, implementHarness);
+      if (!judgeHarness) return null;
+
+      this.setPhase(task, Orchestrator.STAGE_PHASES.review);
+      const judgeSpan = startSpan(
+        task.id,
+        `Stage: review (independent: ${judgeHarness})`,
+        "iteration",
+        rootSpan,
+        { stage: "review", judgeHarness },
+      );
+
+      const judgePrompt = [
+        "Review the change made for this task. Do not edit files.",
+        "Answer with APPROVE or REQUEST_CHANGES on the first line, then why.",
+        "",
+        "Task:",
+        input.prompt,
+        "",
+        "Implementer's summary:",
+        input.output.slice(0, 4000),
+        "",
+        "Diff:",
+        input.diff.slice(0, 8000),
+      ].join("\n");
+
+      const engine = new LoopEngine(this.config, this.harnesses, this.router);
+      engine.start(judgePrompt);
+      let lastOutput = "";
+      const state = await engine.run(
+        async (_iteration, output) => {
+          lastOutput = output;
+        },
+        task.id,
+        judgeSpan,
+        task.projectId,
+        {
+          cwd,
+          harness: judgeHarness,
+          onEvent: (harnessEvent) => {
+            task.events.push(harnessEvent);
+            if (task.events.length > MAX_TASK_EVENTS) {
+              task.events.splice(0, task.events.length - MAX_TASK_EVENTS);
+            }
+            broadcast("agent:activity", {
+              taskId: task.id,
+              sessionId: task.sessionId,
+              projectId: task.projectId,
+              harness: judgeHarness,
+              event: harnessEvent,
+            });
+          },
+        },
+      );
+
+      if (this.config.budget?.enabled && task.projectId && state.usage) {
+        this.budgetManager.recordSpend(
+          task.projectId,
+          state.usage.totalTokens ?? 0,
+          state.usage.costUsd ?? 0,
+        );
+      }
+      endSpan(judgeSpan, state.success ? "ok" : "failed");
+      if (!state.success) return null;
+
+      const text = lastOutput ?? "";
+      const firstLine =
+        text
+          .split(/\r?\n/)
+          .find((line) => line.trim().length > 0)
+          ?.trim() ?? "";
+      if (/REQUEST_CHANGES/i.test(firstLine)) {
+        return { approved: false, reason: text.slice(0, 400) };
+      }
+      if (/^APPROVE\b/i.test(firstLine)) {
+        return { approved: true, reason: text.slice(0, 400) };
+      }
+      return null;
+    };
+
     const result = await runPipeline(task.prompt, runStage, {
       cwd,
       plan: pipelineConfig.plan,
       maxRepairs: pipelineConfig.maxRepairs,
       testCommand: pipelineConfig.testCommand || undefined,
+      judge,
       onStage: (stage, phase, stageResult) => {
         if (phase !== "end" || !stageResult) return;
         log(

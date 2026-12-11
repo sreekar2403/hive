@@ -40,6 +40,13 @@ export interface LoopState {
   sessionId?: string | null;
   /** Which harness produced `sessionId` — resume is only valid on the same one. */
   sessionHarness?: string | null;
+  /**
+   * The harness the most recent iteration actually ran on, whether or not it
+   * reported a native session id. Kept separate from `sessionHarness`, whose
+   * pairing with `sessionId` must never be clobbered by a later iteration on
+   * a different harness. Null until an iteration spawns.
+   */
+  currentHarness?: string | null;
 }
 
 export interface RoutingDecision {
