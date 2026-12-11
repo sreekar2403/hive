@@ -428,3 +428,20 @@ Instant-fail: self-review counted, skipped checks labelled pass, auto-merge to t
    new features on legacy paths (D4) in code review policy.
 4. Canonical persistence + judge wiring (§5a) behind the existing pipeline seams —
    smallest vertical slice that makes a different-harness verdict real, then grow to P1.
+
+## 16. Implementation log (living record — update per slice)
+
+Branch: `docs/hive-v2-plan` (created from `main` @ `0065b67`).
+
+| Commit | Slice | Verification |
+|--------|-------|--------------|
+| `f494fb4` | This plan landed at `docs/HIVE_V2_PLAN.md` | — |
+| `ad90231` | P0: `mcp.allowedRoots` deny-by-default (extracted pure `scripts/mcpRoots.ts` + tests, startup warning, actionable deny message); README drift fixed (spend caps were listed upcoming but shipped as F2; MCP bullet corrected to outbound-only since inbound `hive mcp` exists) | `mcpRoots.test.ts` + `config.test.ts` (19 tests) pass; server `tsc --noEmit` clean; eslint clean; live smoke: `hive mcp` prints the deny warning to stderr and exits on EOF |
+| `fc5d221` | §5a judge wiring on the legacy staged path: `LoopState.currentHarness` (separate from the session-pairing field), `pickJudgeHarness` (first enabled ≠ implementer, direct locals excluded), judge runs pinned on a fresh engine with no history/resume/briefing, verdict parsed from first line; null verdict keeps pipeline heuristic semantics and never fabricates independence | `stagedJudge.test.ts` (6 tests: pick rules, APPROVE completes, REQUEST_CHANGES fails with judge reason, single-harness fallback issues no self-review) + pipeline/loopEngine/fan-out/config suites — 93 tests pass; shared+server typecheck clean; eslint clean |
+
+Done so far: P0 complete; §5a (judge wiring) complete on the legacy staged path.
+**Not yet done (P1 remainder):** canonical persistence (§3.1 entities/migrations),
+planner role-DAG schema + coordinator ready-set/dependencies, project-declared
+verification commands + verdict tiers (§5b–d incl. feedback-signa­l redefinition),
+approval modes (§7), delivery ladder replacing fan-out auto-merge on the canonical
+path, UI (§9). Legacy paths remain fully functional behind the freeze (D4/D8).
