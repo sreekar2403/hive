@@ -411,15 +411,16 @@ export interface Config {
   mcp: {
     /**
      * Absolute paths `hive mcp`'s `hive_run` tool may target, each also
-     * covering its subdirectories. Empty means unrestricted, for backward
-     * compatibility with existing setups.
+     * covering its subdirectories. Empty means **deny-all**: `hive_run`
+     * refuses every repo until at least one root is listed here.
      *
      * This is the only guard between an MCP client and every git repo on
      * the machine: the client is itself an LLM, and one that reads
      * prompt-injected repo content can be talked into calling `hive_run`
      * with an arbitrary `cwd` and `yes: true` (which disables the
-     * destructive-command approval gate). Set this once `hive mcp` is
-     * exposed to a client you don't fully trust.
+     * destructive-command approval gate). Set this before `hive mcp` is
+     * exposed to any client you don't fully trust — which is to say,
+     * before first use.
      */
     allowedRoots: string[];
   };

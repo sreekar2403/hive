@@ -160,7 +160,8 @@ and calls that target the same working tree are queued rather than run concurren
 client is itself an LLM — and one reading repo content can be prompt-injected into calling `hive_run`
 with `yes: true` (which disables the destructive-command approval gate) against an arbitrary `cwd` —
 set `mcp.allowedRoots` in `hive.config.json` to the repos you actually want reachable this way; it's
-empty (unrestricted) by default. See `hive.config.example.json` for every setting and its default.
+deny-by-default — empty means `hive_run` refuses every repo until you list one. See
+`hive.config.example.json` for every setting and its default.
 
 ---
 
@@ -542,18 +543,13 @@ anyone who has it can reach the API.
 Not built yet. Listed here because each is a new subsystem rather than a tweak, and because two of
 them change properties people reasonably assume a tool like this already has.
 
-- **MCP in both directions.** Hive treats every harness as an opaque subprocess, while MCP has
-  become the substrate all of them speak. Outbound: let the orchestrator call MCP servers directly
-  for work too small to justify spawning a whole agent CLI. Inbound: expose Hive itself — tasks,
-  board, routing decisions — as an MCP server, so it can be driven from Claude Desktop, Cowork or an
-  IDE instead of only its own UI.
+- **MCP outbound.** Hive treats every harness as an opaque subprocess, while MCP has become the
+  substrate all of them speak. Inbound is done (`hive mcp`, above); outbound is not: let the
+  orchestrator call MCP servers directly for work too small to justify spawning a whole agent CLI.
 - **Sandboxed agent runs.** The permission gate _detects_ a destructive command and stops the run;
   it does not contain anything, and a command matching no pattern can still do real damage. An
   opt-in container/gVisor sandbox per worktree would bound the blast radius, which is currently
   "arbitrary shell access to your repo."
-- **Budget and spend caps.** Token and cost per run are already recorded and then never read back. A
-  per-project and per-day ceiling that _refuses_ to admit a run — rather than reporting the damage
-  afterwards — is what stops a retry storm turning into a surprise bill.
 - **A router scorecard.** The Second Brain already tracks success rate per harness per category and
   only ever feeds it back into routing. Surfacing it — which agent wins which category, over how
   many samples — would make the learning half of the system visible instead of implicit.
