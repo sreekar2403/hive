@@ -174,6 +174,46 @@ router.get("/", (req: Request, res: Response) => {
   });
 });
 
+// GET /api/workflows/approvals — every run waiting on a human, across
+// all workflows. The one list the UI needs for "needs you" badges: a
+// pending approval that only exists on one builder page is an approval
+// nobody finds. Registered before "/:id" for the same reason /generate is.
+router.get("/approvals", (_req: Request, res: Response) => {
+  const rows = getDb()
+    .prepare(
+      `SELECT r.id AS run_id, r.workflow_id, s.node_id, s.output AS instructions,
+              s.started_at AS waited_since, w.name AS workflow_name
+       FROM workflow_runs r
+       JOIN workflows w ON w.id = r.workflow_id
+       JOIN workflow_run_steps s ON s.run_id = r.id AND s.status = 'waiting_approval'
+       WHERE r.status = 'waiting_approval'
+          OR (r.status = 'failed' AND r.error LIKE '%server restarted%')
+       ORDER BY s.started_at ASC`,
+    )
+    .all() as Array<{
+    run_id: string;
+    workflow_id: string;
+    node_id: string;
+    instructions: string;
+    waited_since: number;
+    workflow_name: string;
+  }>;
+  res.json(
+    rows.map((r) => ({
+      id: `wf:${r.run_id}:${r.node_id}`,
+      kind: "workflow",
+      runId: r.run_id,
+      nodeId: r.node_id,
+      workflowId: r.workflow_id,
+      workflowName: r.workflow_name,
+      action: "workflow approval",
+      description: `Workflow "${r.workflow_name}" is waiting at ${r.node_id}`,
+      command: r.instructions || undefined,
+      timestamp: r.waited_since,
+    })),
+  );
+});
+
 router.get("/:id", (req: Request, res: Response) => {
   const db = getDb();
   const workflow = db

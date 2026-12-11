@@ -7,6 +7,7 @@ import {
   interpolate,
   renderTemplate,
   requestApproval,
+  resumeRun,
   startWorkflowRun,
   getActiveRun,
   cancelRun,
@@ -608,5 +609,101 @@ describe("approval pause and resume", () => {
     await vi.waitFor(() => expect(getRunPause("wd")).toBe("n2"));
     await denyStep(getActiveRun("wd")!, "n2", "not yet");
     await expect(started).rejects.toThrow(/not yet|denied/i);
+  });
+});
+
+describe("restart recovery", () => {
+  /**
+   * The process died while an approval was open. All that survives is the
+   * database: the run row, its steps, and the workflow graph. Boot must
+   * re-open the wait — same node, same run — so the approval can still be
+   * granted, and the step history must not gain a duplicate row.
+   */
+  it("re-opens the approval wait for a run interrupted by a restart", async () => {
+    const { getDb } = await import("../db/database");
+    const {
+      createWorkflowRun,
+      recordWorkflowStep,
+      updateWorkflowStep,
+      updateWorkflowRun,
+      getWorkflowRun,
+    } = await import("../db/workflowRuns");
+
+    const nodes = [
+      { id: "n1", type: "trigger", data: { label: "T" } },
+      {
+        id: "n2",
+        type: "approval",
+        data: { label: "Gate", approver: "", instructions: "ship it" },
+      },
+      {
+        id: "n3",
+        type: "fileWrite",
+        data: { label: "W", path: "out.md", content: "{{lastOutput}}" },
+      },
+    ];
+    const edges = [
+      { id: "e1", source: "n1", target: "n2" },
+      { id: "e2", source: "n2", target: "n3" },
+    ];
+    getDb()
+      .prepare(
+        `INSERT OR REPLACE INTO workflows (id, name, nodes, edges, project_id)
+         VALUES (?, ?, ?, ?, ?)`,
+      )
+      .run("w-resume", "resume", JSON.stringify(nodes), JSON.stringify(edges), null);
+
+    const run = createWorkflowRun({
+      workflowId: "w-resume",
+      projectId: null,
+      trigger: "manual",
+    });
+    const s1 = recordWorkflowStep({
+      runId: run.id,
+      nodeId: "n1",
+      nodeType: "trigger",
+    });
+    updateWorkflowStep(s1.id, { status: "success", finishedAt: Date.now() });
+    const s2 = recordWorkflowStep({
+      runId: run.id,
+      nodeId: "n2",
+      nodeType: "approval",
+    });
+    updateWorkflowStep(s2.id, { status: "waiting_approval" });
+    updateWorkflowRun(run.id, { status: "waiting_approval" });
+
+    const files = new Map<string, string>();
+    const deps = testDeps();
+    deps.requestApproval = requestApproval;
+    deps.writeFile = async (_cwd, rel, content) => {
+      files.set(rel, content);
+    };
+
+    const settled = resumeRun(run.id, deps);
+    await vi.waitFor(() => expect(getRunPause("w-resume")).toBe("n2"));
+
+    await approveStep(run.id, "n2", "go");
+    await settled;
+
+    expect(getWorkflowRun(run.id)?.status).toBe("success");
+    expect(files.get("out.md")).toContain("approved: go");
+    // Re-entering the approval node reuses its row instead of appending one.
+    expect(
+      getWorkflowRun(run.id)?.steps.filter((s) => s.node_id === "n2"),
+    ).toHaveLength(1);
+    expect(getActiveRun("w-resume")).toBeNull();
+  });
+
+  it("refuses to resume a run that is not waiting on an approval", async () => {
+    const { createWorkflowRun, updateWorkflowRun } = await import(
+      "../db/workflowRuns"
+    );
+    const run = createWorkflowRun({
+      workflowId: "w-noop",
+      projectId: null,
+      trigger: "manual",
+    });
+    updateWorkflowRun(run.id, { status: "success" });
+    await expect(resumeRun(run.id)).rejects.toMatchObject({ status: 409 });
   });
 });

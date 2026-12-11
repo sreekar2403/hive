@@ -575,7 +575,12 @@ class HiveServer {
         ? "token required"
         : "no token — loopback only";
       console.log(`Hive server running on http://${host}:${port} (${scope})`);
-      recoverInterruptedRuns();
+      const recovered = recoverInterruptedRuns();
+      if (recovered.failed > 0 || recovered.resumed > 0) {
+        console.log(
+          `Recovered runs from the restart: ${recovered.failed} interrupted mid-step, ${recovered.resumed} re-opened waiting for approval.`,
+        );
+      }
       startCronRunner();
       this.stopUpdateWatcher = startUpdateWatcher();
     });

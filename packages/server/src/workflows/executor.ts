@@ -11,6 +11,7 @@ import { createDefaultConfig, loadConfig } from "../config";
 import {
   createWorkflowRun,
   getWorkflowRun,
+  listInterruptedApprovalRuns,
   markInterruptedRuns,
   updateWorkflowRun,
   recordWorkflowStep,
@@ -170,19 +171,15 @@ interface ApprovalWaiter {
 
 const approvers = new Map<string, ApprovalWaiter>();
 
-function approvalTimeoutMs(): number {
-  try {
-    const orch = Orchestrator.getActive() as unknown as {
-      config?: { permission?: { timeout?: number } };
-    } | null;
-    const t = orch?.config?.permission?.timeout;
-    if (typeof t === "number" && Number.isFinite(t) && t > 0) return t * 1000;
-  } catch {
-    // No orchestrator (tests) — fall through to the default.
-  }
-  return 60_000;
-}
-
+/**
+ * Waits until somebody decides — no timeout. A workflow approval is a
+ * review-queue item, not an interactive agent turn: it can sit for hours,
+ * it survives restarts (boot re-opens the wait through resumeRun), and it
+ * stays visible in GET /api/workflows/approvals and cancellable through
+ * cancelRun. The timer this replaces also had a units bug —
+ * permission.timeout is already milliseconds and was multiplied by 1000 —
+ * so waits silently ran ~17 hours before failing the run as "timed out".
+ */
 export function requestApproval(
   runId: string,
   nodeId: string,
@@ -190,18 +187,7 @@ export function requestApproval(
 ): Promise<{ approved: boolean; note?: string }> {
   void instructions;
   return new Promise<{ approved: boolean; note?: string }>((resolve) => {
-    const timer = setTimeout(() => {
-      if (approvers.get(runId)?.nodeId === nodeId) approvers.delete(runId);
-      resolve({ approved: false, note: "Approval timed out." });
-    }, approvalTimeoutMs());
-    if (timer.unref) timer.unref();
-    approvers.set(runId, {
-      nodeId,
-      resolve: (decision) => {
-        clearTimeout(timer);
-        resolve(decision);
-      },
-    });
+    approvers.set(runId, { nodeId, resolve });
   });
 }
 
@@ -438,12 +424,125 @@ export async function denyStep(
   resolveApproval(runId, nodeId, false, note);
 }
 
-/** Boot recovery: in-flight runs from a dead process must not stay "live". */
-export function recoverInterruptedRuns(): number {
+/**
+ * Boot recovery for runs a dead process left behind.
+ *
+ * Mid-step runs are failed — their execution context died with the
+ * process, so only a fresh start can finish them. Runs that were merely
+ * waiting on an approval are different: nothing was mid-flight, the wait
+ * is pure database state, and resumeRun re-opens it. Losing a human gate
+ * to a restart is exactly how approvals get missed, so those are resumed
+ * rather than buried as failed.
+ */
+export function recoverInterruptedRuns(): { failed: number; resumed: number } {
   active.clear();
   approvers.clear();
   cancelled.clear();
-  return markInterruptedRuns();
+  const failed = markInterruptedRuns();
+  const waiting = listInterruptedApprovalRuns();
+  for (const run of waiting) {
+    void resumeRun(run.id).catch(() => {
+      // resumeRun persisted the failure (or the workflow is gone);
+      // at boot there is nobody to throw to.
+    });
+  }
+  return { failed, resumed: waiting.length };
+}
+
+/**
+ * Re-opens a run that was waiting on an approval when the process died.
+ *
+ * Everything needed survives in the database: the graph, the step
+ * history, and each completed step's output — which is what `vars` was
+ * built from in the first place. The run walks back into the waiting
+ * node (re-recording its step, which reuses the row) and parks on the
+ * approval again exactly as a live run would. Resolves when the run
+ * finally settles, mirroring startWorkflowRun.
+ */
+export async function resumeRun(
+  runId: string,
+  partial?: Partial<WorkflowExecDeps>,
+): Promise<{ runId: string }> {
+  const run = getWorkflowRun(runId);
+  if (!run) throw new WorkflowRunError(404, "Run not found.");
+  const waitingStep = run.steps.find((s) => s.status === "waiting_approval");
+  const resumable =
+    run.status === "waiting_approval" ||
+    (run.status === "failed" && /server restarted/i.test(run.error));
+  if (!resumable || !waitingStep) {
+    throw new WorkflowRunError(
+      409,
+      `Run is ${run.status}, not waiting on an approval.`,
+    );
+  }
+  if (active.has(run.workflow_id)) {
+    throw new WorkflowRunError(
+      409,
+      "A run is already active for this workflow.",
+    );
+  }
+  const graph = loadWorkflowGraph(run.workflow_id);
+  const deps: WorkflowExecDeps = { ...defaultDeps(), ...partial };
+  // Claimed synchronously, before the first await: two callers racing on
+  // the same run must not both start driving it.
+  active.set(run.workflow_id, run.id);
+  cancelled.delete(run.id);
+
+  // vars was, and here again is, every completed step's output — the
+  // setVariable case stores its value as the step output, so named
+  // variables come back too. Only the waiting node re-executes.
+  const vars: Record<string, string> = { input: run.input };
+  for (const step of run.steps) {
+    if (step.status === "success") {
+      vars[step.node_id] = step.output;
+      vars.lastOutput = step.output;
+    }
+  }
+  const ctx: RunCtx = { depth: 0, chain: [run.workflow_id] };
+
+  // Repaint clients that reconnected after the restart: reset the
+  // canvas, then replay every step the database still knows about.
+  emit(run, null, "started", {});
+  for (const step of run.steps) {
+    emit(run, step, "step", { status: step.status });
+  }
+
+  try {
+    await runFrom(
+      graph,
+      waitingStep.node_id,
+      run,
+      vars,
+      deps,
+      ctx,
+      new Set<string>(),
+      new Set<string>(),
+    );
+    if (cancelled.has(run.id)) throw new WorkflowRunError(499, "Run cancelled.");
+    updateWorkflowRun(run.id, {
+      status: "success",
+      output: vars.lastOutput ?? "",
+      error: "",
+      finishedAt: Date.now(),
+    });
+    emit(run, null, "finished", { status: "success" });
+    return { runId: run.id };
+  } catch (err) {
+    const wasCancelled = err instanceof WorkflowRunError && err.status === 499;
+    updateWorkflowRun(run.id, {
+      status: wasCancelled ? "cancelled" : "failed",
+      error: err instanceof Error ? err.message : String(err),
+      finishedAt: Date.now(),
+    });
+    emit(run, null, "finished", {
+      status: wasCancelled ? "cancelled" : "failed",
+    });
+    throw err;
+  } finally {
+    if (active.get(run.workflow_id) === run.id)
+      active.delete(run.workflow_id);
+    cancelled.delete(run.id);
+  }
 }
 
 function loadWorkflowGraph(workflowId: string): {
@@ -758,7 +857,13 @@ async function runFrom(
       }
       if (node.type === "approval") {
         const instructions = interpolate(str(node.data, "instructions"), vars);
-        updateWorkflowStep(step.id, { status: "waiting_approval" });
+        // The instructions ride along on the step row so every surface
+        // (run panel, global approvals list) can show what is being
+        // asked, not just the node id.
+        updateWorkflowStep(step.id, {
+          status: "waiting_approval",
+          output: instructions,
+        });
         updateWorkflowRun(run.id, { status: "waiting_approval" });
         emit(run, step, "step", { status: "waiting_approval" });
         emit(run, step, "approval", { instructions });
@@ -1093,7 +1198,10 @@ async function executeNode(
       if (!command.trim())
         throw new Error(`"${nodeLabel(node)}" needs a command.`);
       if (matchesDestructive(command, deps.destructivePatterns)) {
-        updateWorkflowStep(step.id, { status: "waiting_approval" });
+        updateWorkflowStep(step.id, {
+          status: "waiting_approval",
+          output: `Run this destructive command? ${command}`,
+        });
         updateWorkflowRun(run.id, { status: "waiting_approval" });
         emit(run, step, "step", { status: "waiting_approval" });
         emit(run, step, "approval", {

@@ -88,6 +88,49 @@ afterAll(async () => {
 });
 
 describe("workflow run API", () => {
+  it("lists pending approvals across workflows and clears them on decide", async () => {
+    const created = await api("/workflows", {
+      method: "POST",
+      body: JSON.stringify({
+        name: "gate-me",
+        nodes: APPROVAL_GRAPH.nodes,
+        edges: APPROVAL_GRAPH.edges,
+      }),
+    });
+    expect(created.status).toBe(201);
+    const id = created.body.id as string;
+
+    const started = await api(`/workflows/${id}/run`, {
+      method: "POST",
+      body: "{}",
+    });
+    const runId = started.body.run.id as string;
+    await vi.waitFor(async () => {
+      const detail = await api(`/workflows/runs/${runId}`);
+      expect(detail.body.run.status).toBe("waiting_approval");
+    });
+
+    const list = await api("/workflows/approvals");
+    expect(list.status).toBe(200);
+    expect(Array.isArray(list.body)).toBe(true);
+    const mine = list.body.find((a: any) => a.runId === runId);
+    expect(mine).toMatchObject({
+      id: `wf:${runId}:n2`,
+      kind: "workflow",
+      workflowName: "gate-me",
+      nodeId: "n2",
+    });
+
+    await api(`/workflows/runs/${runId}/steps/n2/approve`, {
+      method: "POST",
+      body: "{}",
+    });
+    await vi.waitFor(async () => {
+      const after = await api("/workflows/approvals");
+      expect(after.body.find((a: any) => a.runId === runId)).toBeUndefined();
+    });
+  });
+
   it("404s a run for an unknown workflow", async () => {
     const { status, body } = await api("/workflows/nope/run", {
       method: "POST",
