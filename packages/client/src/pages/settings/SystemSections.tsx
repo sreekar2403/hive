@@ -35,6 +35,7 @@ export function ExecutionSection({
     plan: true,
     maxRepairs: 2,
     testCommand: "",
+    approvalMode: "manual" as const,
   };
   const setPipeline = (
     patch: Partial<NonNullable<SettingsConfig["loop"]["pipeline"]>>,
@@ -233,7 +234,38 @@ export function ExecutionSection({
                 />
               )}
             </Field>
+            <Field
+              label="Approval mode"
+              hint="Manual: you accept each staged diff. Auto-approve: internal steps proceed without clicks and the run caps at the Reviewed tier — pushing, PRs and publishing always ask you."
+            >
+              {(id) => (
+                <Select
+                  id={id}
+                  value={pipeline.approvalMode ?? "manual"}
+                  disabled={!pipeline.enabled}
+                  onChange={(e) =>
+                    setPipeline({
+                      approvalMode: e.target.value as
+                        | "manual"
+                        | "auto-approve",
+                    })
+                  }
+                >
+                  <option value="manual">Manual — I approve each diff</option>
+                  <option value="auto-approve">
+                    Auto-approve internal steps
+                  </option>
+                </Select>
+              )}
+            </Field>
           </div>
+          <p className="text-[12px] text-muted mt-3 max-w-[62ch]">
+            Mechanical checks the pipeline runs itself come from the project:
+            declare them in <span className="font-mono">.hive/verification.json</span>{" "}
+            ({"{ \"commands\": [\"npm run build\", \"npm run lint\"] }"}) or leave
+            the test command blank to auto-detect. Review is done by a
+            different agent than the one that wrote the change.
+          </p>
         </div>
 
         {capacity ? (

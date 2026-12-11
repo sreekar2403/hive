@@ -3,6 +3,7 @@ import {
   Boxes,
   Brain,
   Cpu,
+  LayoutDashboard,
   Route,
   Shield,
   SlidersHorizontal,
@@ -20,60 +21,85 @@ import {
   GeneralSection,
   PermissionsSection,
 } from "./settings/SystemSections";
+import { OverviewSection } from "./settings/OverviewSection";
 import type { SettingsSectionId } from "./settings/types";
+
+type SectionGroup = "Start here" | "Agents" | "Behaviour" | "Advanced";
+
+const SECTION_GROUPS: SectionGroup[] = [
+  "Start here",
+  "Agents",
+  "Behaviour",
+  "Advanced",
+];
 
 const SECTIONS: Array<{
   id: SettingsSectionId;
   label: string;
   description: string;
   icon: typeof Cpu;
+  group: SectionGroup;
 }> = [
   {
-    id: "models",
-    label: "Models",
-    description: "What each harness can run",
-    icon: Cpu,
+    id: "overview",
+    label: "Overview",
+    description: "How Hive is set up right now",
+    icon: LayoutDashboard,
+    group: "Start here",
   },
   {
     id: "harnesses",
-    label: "Harnesses",
-    description: "The CLI agents Hive drives — they bring their own sign-in",
+    label: "Agents",
+    description: "CLI agents Hive drives — they bring their own sign-in",
     icon: Boxes,
+    group: "Agents",
+  },
+  {
+    id: "models",
+    label: "Models",
+    description: "What each agent can run",
+    icon: Cpu,
+    group: "Agents",
   },
   {
     id: "routing",
-    label: "Task routing",
-    description: "Which model handles which work",
+    label: "Routing",
+    description: "Which agent handles which work",
     icon: Route,
+    group: "Behaviour",
   },
   {
     id: "execution",
     label: "Execution",
-    description: "Retries, timeouts, concurrency",
+    description: "Retries, timeouts, staged loop",
     icon: SlidersHorizontal,
+    group: "Behaviour",
   },
   {
     id: "permissions",
     label: "Permissions",
     description: "Approval before destructive work",
     icon: Shield,
-  },
-  {
-    id: "general",
-    label: "General",
-    description: "Theme, defaults, storage",
-    icon: SettingsIcon,
+    group: "Behaviour",
   },
   {
     id: "second-brain",
     label: "Second Brain",
     description: "Learning memory, soul.md, routing hints",
     icon: Brain,
+    group: "Advanced",
+  },
+  {
+    id: "general",
+    label: "General",
+    description: "Theme, defaults, storage",
+    icon: SettingsIcon,
+    group: "Advanced",
   },
 ];
 
 export function SettingsPage() {
-  const [section, setSection] = useState<SettingsSectionId>("models");
+  const [section, setSection] = useState<SettingsSectionId>("overview");
   const {
     draft,
     loading,
@@ -117,38 +143,47 @@ export function SettingsPage() {
         <PageHeader
           eyebrow="Inspect"
           title="Settings"
-          description="Point Hive at your agent CLIs — they carry their own sign-in — choose which model does which kind of work, and set the limits the swarm runs under."
+          description="Start from the overview — it shows how each part is set right now. Open a section only when you need to change something."
         />
       </div>
 
       <div className="flex-1 min-h-0 flex border-t border-line">
         <nav className="w-56 shrink-0 border-r border-line bg-surface p-2 overflow-y-auto">
-          {SECTIONS.map(({ id, label, description, icon: Icon }) => (
-            <button
-              key={id}
-              onClick={() => setSection(id)}
-              aria-current={section === id ? "page" : undefined}
-              className={cn(
-                "w-full flex items-start gap-2.5 px-2.5 py-2 rounded-md text-left transition-colors mb-0.5",
-                section === id
-                  ? "bg-accent-soft text-ink"
-                  : "text-muted hover:bg-surface-2 hover:text-ink",
+          {SECTION_GROUPS.map((group) => (
+            <div key={group} className="mb-3">
+              <div className="eyebrow px-2.5 mt-1 mb-1">{group}</div>
+              {SECTIONS.filter((s) => s.group === group).map(
+                ({ id, label, description, icon: Icon }) => (
+                  <button
+                    key={id}
+                    onClick={() => setSection(id)}
+                    aria-current={section === id ? "page" : undefined}
+                    className={cn(
+                      "w-full flex items-start gap-2.5 px-2.5 py-2 rounded-md text-left transition-colors mb-0.5",
+                      section === id
+                        ? "bg-accent-soft text-ink"
+                        : "text-muted hover:bg-surface-2 hover:text-ink",
+                    )}
+                  >
+                    <Icon
+                      className={cn(
+                        "size-4 shrink-0 mt-0.5",
+                        section === id ? "text-accent" : "text-faint",
+                      )}
+                      aria-hidden="true"
+                    />
+                    <span className="min-w-0">
+                      <span className="block text-[13px] font-medium">
+                        {label}
+                      </span>
+                      <span className="block text-[11px] text-muted leading-snug">
+                        {description}
+                      </span>
+                    </span>
+                  </button>
+                ),
               )}
-            >
-              <Icon
-                className={cn(
-                  "size-4 shrink-0 mt-0.5",
-                  section === id ? "text-accent" : "text-faint",
-                )}
-                aria-hidden="true"
-              />
-              <span className="min-w-0">
-                <span className="block text-[13px] font-medium">{label}</span>
-                <span className="block text-[11px] text-muted leading-snug">
-                  {description}
-                </span>
-              </span>
-            </button>
+            </div>
           ))}
         </nav>
 
@@ -168,6 +203,9 @@ export function SettingsPage() {
                 </div>
               ) : null}
 
+              {section === "overview" ? (
+                <OverviewSection draft={draft} onJump={setSection} />
+              ) : null}
               {section === "models" ? (
                 <ModelsSection draft={draft} onChange={update} />
               ) : null}
