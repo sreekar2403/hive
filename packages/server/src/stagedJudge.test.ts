@@ -8,7 +8,11 @@ import type {
   HarnessExecutionResult,
   HarnessOptions,
 } from "@hive/shared/harness";
-import { Orchestrator, pickJudgeHarness } from "./orchestrator";
+import {
+  Orchestrator,
+  parseJudgeVerdict,
+  pickJudgeHarness,
+} from "./orchestrator";
 import { createDefaultConfig, type Config } from "./config";
 import {
   getCanonTask,
@@ -142,6 +146,38 @@ describe("pickJudgeHarness", () => {
     expect(pickJudgeHarness(["writer"], "writer")).toBeNull();
     expect(pickJudgeHarness([], null)).toBeNull();
     expect(pickJudgeHarness(["ollama-direct"], null)).toBeNull();
+  });
+});
+
+describe("parseJudgeVerdict", () => {
+  it("finds the verdict after a preamble message (live Codex behaviour)", () => {
+    const text =
+      "I'm using the code-review skill to assess the diff.\nAPPROVE\n\nThe diff matches the task.";
+    expect(parseJudgeVerdict(text)?.approved).toBe(true);
+  });
+
+  it("finds REQUEST_CHANGES and keeps the reason", () => {
+    const verdict = parseJudgeVerdict(
+      "Checking the diff now.\nREQUEST_CHANGES\nMissing test coverage.",
+    );
+    expect(verdict?.approved).toBe(false);
+    expect(verdict?.reason).toContain("Missing test coverage.");
+  });
+
+  it("ignores verdict words mid-sentence and returns null without one", () => {
+    expect(parseJudgeVerdict("I would not APPROVE this as-is.")).toBeNull();
+    expect(parseJudgeVerdict("Looks reasonable overall.")).toBeNull();
+    expect(parseJudgeVerdict("")).toBeNull();
+  });
+
+  it("lets the first verdict line win", () => {
+    expect(
+      parseJudgeVerdict("APPROVE\n(earlier I considered REQUEST_CHANGES)")
+        ?.approved,
+    ).toBe(true);
+    expect(
+      parseJudgeVerdict("REQUEST_CHANGES\nActually, APPROVE")?.approved,
+    ).toBe(false);
   });
 });
 

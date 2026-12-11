@@ -285,6 +285,31 @@ export function pickJudgeHarness(
   );
 }
 
+/**
+ * Parses a judge's verdict from its output text. Scans for the first line
+ * that *starts* with APPROVE or REQUEST_CHANGES rather than requiring it to
+ * be the very first line: real judge CLIs routinely emit a preamble message
+ * ("I'm using the code-review skill…") before the verdict message, and the
+ * runner concatenates all agent text. Anchoring to line-start keeps prose
+ * like "I would not APPROVE this" from counting as a verdict. Returns null
+ * when no line carries a verdict — the caller then keeps the heuristic
+ * verdict standing instead of inventing an independent one.
+ */
+export function parseJudgeVerdict(
+  text: string,
+): { approved: boolean; reason: string } | null {
+  for (const line of text.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (/^REQUEST_CHANGES\b/i.test(trimmed)) {
+      return { approved: false, reason: text.slice(0, 400) };
+    }
+    if (/^APPROVE\b/i.test(trimmed)) {
+      return { approved: true, reason: text.slice(0, 400) };
+    }
+  }
+  return null;
+}
+
 export class Orchestrator {
   // The Office floor (routes/agents.ts) needs a live view of whichever
   // Orchestrator HiveServer constructed, but doesn't own a reference to
@@ -1565,29 +1590,14 @@ ${briefing.text}`
       endSpan(judgeSpan, state.success ? "ok" : "failed");
       if (!state.success) return null;
 
-      const text = lastOutput ?? "";
-      const firstLine =
-        text
-          .split(/\r?\n/)
-          .find((line) => line.trim().length > 0)
-          ?.trim() ?? "";
-      if (/REQUEST_CHANGES/i.test(firstLine)) {
-        judgeVerdict = {
-          state: "fail",
-          harness: judgeHarness,
-          reason: text.slice(0, 400),
-        };
-        return { approved: false, reason: text.slice(0, 400) };
-      }
-      if (/^APPROVE\b/i.test(firstLine)) {
-        judgeVerdict = {
-          state: "pass",
-          harness: judgeHarness,
-          reason: text.slice(0, 400),
-        };
-        return { approved: true, reason: text.slice(0, 400) };
-      }
-      return null;
+      const verdict = parseJudgeVerdict(lastOutput ?? "");
+      if (!verdict) return null;
+      judgeVerdict = {
+        state: verdict.approved ? "pass" : "fail",
+        harness: judgeHarness,
+        reason: verdict.reason,
+      };
+      return verdict;
     };
 
     recordCanon("canonical running transition", () => {
