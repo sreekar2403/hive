@@ -515,6 +515,58 @@ export function getCanonTask(id: string): CanonTask | null {
   return row ? rowToTask(row) : null;
 }
 
+export function listCanonTasks(
+  filter: {
+    sessionId?: string | null;
+    status?: CanonTaskStatus | null;
+    limit?: number;
+  } = {},
+): CanonTask[] {
+  ensureCanonicalTables();
+  const clauses: string[] = [];
+  const params: unknown[] = [];
+  if (filter.sessionId) {
+    clauses.push("session_id = ?");
+    params.push(filter.sessionId);
+  }
+  if (filter.status) {
+    clauses.push("status = ?");
+    params.push(filter.status);
+  }
+  const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
+  const limit = Math.min(Math.max(filter.limit ?? 50, 1), 200);
+  const rows = database
+    .prepare(
+      `SELECT * FROM canon_tasks ${where} ORDER BY rowid DESC LIMIT ?`,
+    )
+    .all(...params, limit) as Array<Record<string, unknown>>;
+  return rows.map(rowToTask);
+}
+
+export function listCanonRuns(taskId: string): CanonRun[] {
+  ensureCanonicalTables();
+  const rows = database
+    .prepare(`SELECT * FROM canon_runs WHERE task_id = ? ORDER BY rowid`)
+    .all(taskId) as Array<Record<string, unknown>>;
+  return rows.map((r) => ({
+    id: String(r.id),
+    task_id: String(r.task_id),
+    subtask_id: (r.subtask_id as string | null) ?? null,
+    attempt: Number(r.attempt),
+    runtime_id: (r.runtime_id as string | null) ?? null,
+    model_id: (r.model_id as string | null) ?? null,
+    session_id: (r.session_id as string | null) ?? null,
+    worktree_path: (r.worktree_path as string | null) ?? null,
+    branch: (r.branch as string | null) ?? null,
+    base_commit: (r.base_commit as string | null) ?? null,
+    status: r.status as CanonRun["status"],
+    error: (r.error as string | null) ?? null,
+    usage: r.usage ? JSON.parse(String(r.usage)) : null,
+    started_at: Number(r.started_at),
+    ended_at: r.ended_at == null ? null : Number(r.ended_at),
+  }));
+}
+
 export function listCanonTasksBySession(sessionId: string): CanonTask[] {
   ensureCanonicalTables();
   const rows = database

@@ -42,6 +42,7 @@ import { resolveModelRef } from "./models/catalog";
 import { pruneAttachments, resolveAttachments } from "./attachments";
 import { createKanbanCard, finishKanbanCard } from "./kanban";
 import taskRoutes from "./routes/tasks";
+import canonicalRoutes from "./routes/canonical";
 import statsRoutes from "./routes/stats";
 import updateRoutes, { startUpdateWatcher } from "./routes/updates";
 import attachmentRoutes from "./routes/attachments";
@@ -397,6 +398,9 @@ class HiveServer {
 
     // Kanban task board
     app.use("/api/v1/tasks", taskRoutes);
+
+    // Canonical task core: plan/subtasks/runs/events/verifications/approvals
+    app.use("/api/v1/canonical", canonicalRoutes);
 
     // Dashboard observability: daily activity heatmap + growth stats
     app.use("/api/v1/stats", statsRoutes);
