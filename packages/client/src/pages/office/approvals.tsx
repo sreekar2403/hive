@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { API } from "../../lib/api";
 
 /**
@@ -12,13 +13,24 @@ import { API } from "../../lib/api";
 
 export interface PendingPermission {
   id: string;
-  sessionId: string;
+  /** Absent for workflow-step approvals, which are not chat-scoped. */
+  sessionId?: string;
   action: string;
   description: string;
   command?: string;
   timestamp: number;
   /** Server deadline for an answer; absent on older payloads. */
   timeoutAt?: number;
+  /**
+   * "workflow" — a workflow run waiting at an approval node (or a gated
+   * destructive command), served by GET /api/workflows/approvals. Absent
+   * for permission-gate requests from GET /api/permissions.
+   */
+  kind?: "workflow";
+  runId?: string;
+  nodeId?: string;
+  workflowId?: string;
+  workflowName?: string;
 }
 
 type Subscriber = (list: PendingPermission[]) => void;
@@ -57,8 +69,20 @@ export class ApprovalsStore {
       const path = this.sessionId
         ? `/api/permissions?sessionId=${encodeURIComponent(this.sessionId)}`
         : "/api/permissions";
-      const list = await API.get<PendingPermission[]>(path);
-      this.pending = Array.isArray(list) ? list : [];
+      const [perms, workflowGates] = await Promise.all([
+        API.get<PendingPermission[]>(path),
+        // Workflow approvals are global by nature — a scheduled run has no
+        // chat session — so the scoped chat pane never fetches them.
+        this.sessionId
+          ? Promise.resolve<PendingPermission[]>([])
+          : API.get<PendingPermission[]>("/api/workflows/approvals").catch(
+              () => [],
+            ),
+      ]);
+      this.pending = [
+        ...(Array.isArray(perms) ? perms : []),
+        ...(Array.isArray(workflowGates) ? workflowGates : []),
+      ];
       this.emit();
     } catch {
       // Server unreachable — keep whatever we last saw; polling retries.
@@ -81,7 +105,19 @@ export class ApprovalsStore {
     this.pending = before.filter((r) => r.id !== id);
     this.emit();
     try {
-      await API.post(`/api/permissions/${id}/${verb}`);
+      if (id.startsWith("wf:")) {
+        // `wf:<runId>:<nodeId>` — node ids may themselves contain colons,
+        // so only the first separator splits.
+        const rest = id.slice(3);
+        const cut = rest.indexOf(":");
+        const runId = rest.slice(0, cut);
+        const nodeId = rest.slice(cut + 1);
+        await API.post(
+          `/api/workflows/runs/${encodeURIComponent(runId)}/steps/${encodeURIComponent(nodeId)}/${verb}`,
+        );
+      } else {
+        await API.post(`/api/permissions/${id}/${verb}`);
+      }
       return true;
     } catch {
       this.pending = before; // put it back; the user can retry
@@ -173,6 +209,15 @@ export function PermissionDialog(props: {
           <pre className="rp-mono rp-panel rp-panel--inset px-2 py-1 mb-3 whitespace-pre-wrap break-words max-h-28 overflow-y-auto">
             {request.command}
           </pre>
+        ) : null}
+        {request.kind === "workflow" && request.runId ? (
+          <Link
+            to={`/workflows?workflow=${encodeURIComponent(request.workflowId ?? "")}&run=${encodeURIComponent(request.runId)}`}
+            className="rp-small underline mb-3 inline-block"
+            style={{ color: "var(--rp-ink-500)" }}
+          >
+            view run →
+          </Link>
         ) : null}
 
         <div className="flex items-center justify-end gap-2">

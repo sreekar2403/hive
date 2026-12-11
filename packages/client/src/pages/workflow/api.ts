@@ -10,7 +10,16 @@ export function sanitizeNodes(nodes: HiveNode[]): HiveNode[] {
       measured: _measured,
       ...rest
     } = n as HiveNode & { measured?: unknown };
-    return rest as HiveNode;
+    // Runtime validation overlays are display-only: the builder attaches
+    // them for the canvas, and they must never round-trip into the graph.
+    const { runtime: _runtime, issues: _issues, ...data } = rest.data as {
+      runtime?: unknown;
+      issues?: unknown;
+      [key: string]: unknown;
+    };
+    void _runtime;
+    void _issues;
+    return { ...rest, data } as HiveNode;
   });
 }
 

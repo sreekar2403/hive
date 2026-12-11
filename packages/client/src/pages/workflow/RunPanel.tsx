@@ -65,11 +65,14 @@ export function RunPanel({
   runId,
   onClose,
   onRunningChange,
+  onRunLoaded,
 }: {
   workflowId: string;
   runId: string | null;
   onClose: () => void;
   onRunningChange?: (running: boolean) => void;
+  /** Lets the builder paint the run onto the canvas cards. */
+  onRunLoaded?: (run: WorkflowRunRecord) => void;
 }) {
   const [run, setRun] = useState<WorkflowRunRecord | null>(null);
   const [history, setHistory] = useState<WorkflowRunRecord[]>([]);
@@ -86,11 +89,13 @@ export function RunPanel({
       return;
     }
     try {
-      setRun(await getRun(runId));
+      const full = await getRun(runId);
+      setRun(full);
+      onRunLoaded?.(full);
     } catch {
       // A deleted run reads as gone; keep the last known state.
     }
-  }, [runId]);
+  }, [runId, onRunLoaded]);
 
   const refreshHistory = useCallback(async () => {
     try {
@@ -193,6 +198,27 @@ export function RunPanel({
               {elapsed}
             </span>
           </div>
+          {run ? (
+            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-muted">
+              <span>
+                Started{" "}
+                <span className="text-ink">
+                  {new Date(run.started_at).toLocaleString()}
+                </span>
+              </span>
+              <span>
+                Trigger <span className="text-ink capitalize">{run.trigger}</span>
+              </span>
+              <span className="font-mono text-[10px] text-faint">
+                {run.id.slice(0, 8)}
+              </span>
+            </div>
+          ) : null}
+          {run?.error ? (
+            <p className="mt-1.5 text-[11.5px] text-danger leading-snug break-words">
+              {run.error}
+            </p>
+          ) : null}
         </div>
         <div className="flex items-center gap-1 shrink-0">
           {run && isLive(run.status) ? (
@@ -253,7 +279,10 @@ export function RunPanel({
               setTab("steps");
               setSelectedStep(null);
               void getRun(id)
-                .then(setRun)
+                .then((full) => {
+                  setRun(full);
+                  onRunLoaded?.(full);
+                })
                 .catch(() => {});
             }}
           />
@@ -341,6 +370,9 @@ function StepLabel({ step }: { step: WorkflowRunStepRecord }) {
         <Icon className="size-3.5 text-muted shrink-0" aria-hidden="true" />
       ) : null}
       <span className="text-[12.5px] text-ink truncate">{label}</span>
+      <span className="font-mono text-[10px] text-faint truncate hidden xl:inline">
+        {step.node_id}
+      </span>
       <Badge
         tone={
           step.status === "success"
@@ -366,18 +398,44 @@ function StepDuration({ step }: { step: WorkflowRunStepRecord }) {
 }
 
 function StepDetail({ step }: { step: WorkflowRunStepRecord }) {
-  const body = step.error || step.output;
-  if (!body) {
-    return <p className="text-[12px] text-muted">No output yet.</p>;
-  }
+  const hasOutput = Boolean(step.output?.trim());
+  const hasError = Boolean(step.error?.trim());
   return (
     <div className="border border-line rounded-lg overflow-hidden">
-      <div className="px-3 py-1.5 bg-surface-2 border-b border-line eyebrow">
-        {step.error ? "Error" : "Output"}
+      <div className="px-3 py-1.5 bg-surface-2 border-b border-line flex items-center gap-2">
+        <span className="eyebrow flex-1 truncate">
+          {step.node_type} · {step.node_id}
+        </span>
+        <span className="font-mono text-[10px] text-faint" data-numeric>
+          {new Date(step.started_at).toLocaleTimeString()}
+          {step.finished_at
+            ? ` · ${formatElapsed(step.finished_at - step.started_at)}`
+            : ""}
+        </span>
       </div>
-      <pre className="px-3 py-2 font-mono text-[11px] text-ink whitespace-pre-wrap break-all max-h-48 overflow-y-auto">
-        {body.slice(0, 4000)}
-      </pre>
+      {!hasOutput && !hasError ? (
+        <p className="px-3 py-2 text-[12px] text-muted">No output yet.</p>
+      ) : null}
+      {hasError ? (
+        <>
+          <div className="px-3 py-1.5 border-b border-line eyebrow text-danger">
+            Error
+          </div>
+          <pre className="px-3 py-2 font-mono text-[11px] text-danger whitespace-pre-wrap break-all max-h-48 overflow-y-auto">
+            {step.error.slice(0, 4000)}
+          </pre>
+        </>
+      ) : null}
+      {hasOutput ? (
+        <>
+          <div className="px-3 py-1.5 bg-surface-2 border-b border-line eyebrow">
+            {step.status === "waiting_approval" ? "Waiting on" : "Output"}
+          </div>
+          <pre className="px-3 py-2 font-mono text-[11px] text-ink whitespace-pre-wrap break-all max-h-64 overflow-y-auto">
+            {step.output.slice(0, 4000)}
+          </pre>
+        </>
+      ) : null}
     </div>
   );
 }
@@ -395,12 +453,21 @@ function ApprovalCard({
   onApprove: () => void;
   onDeny: () => void;
 }) {
+  // The approval node's instructions ride on the step row (server persists
+  // them when it parks the run), so the card can say what is actually
+  // being asked instead of just the node id.
+  const instructions = step.output?.trim();
   return (
     <div className="border border-accent-line bg-accent-soft rounded-lg p-3 flex flex-col gap-2">
       <div className="flex items-center gap-2 text-[13px] font-medium text-ink">
         <Play className="size-3.5 text-accent" />
         Approval needed — {step.node_id}
       </div>
+      {instructions ? (
+        <p className="text-[12.5px] text-ink whitespace-pre-wrap leading-relaxed">
+          {instructions}
+        </p>
+      ) : null}
       <Field label="Note (optional)">
         {(id) => (
           <Input
@@ -452,10 +519,18 @@ function RunHistory({
             )}
           >
             <StatusDot tone={statusTone(r.status)} />
-            <span className="text-[12.5px] text-ink capitalize flex-1">
-              {r.status.replace("_", " ")}
+            <span className="min-w-0 flex-1">
+              <span className="block text-[12.5px] text-ink capitalize truncate">
+                {r.status.replace(/_/g, " ")}
+              </span>
+              <span className="block text-[10.5px] text-faint truncate">
+                {r.trigger}
+                {r.finished_at
+                  ? ` · ${formatElapsed(r.finished_at - r.started_at)}`
+                  : ""}
+              </span>
             </span>
-            <span className="font-mono text-[10px] text-faint" data-numeric>
+            <span className="font-mono text-[10px] text-faint shrink-0" data-numeric>
               {new Date(r.started_at).toLocaleString()}
             </span>
           </button>

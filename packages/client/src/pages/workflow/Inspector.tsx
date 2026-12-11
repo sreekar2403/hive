@@ -1,9 +1,11 @@
-import { useMemo } from "react";
-import { Boxes, Trash2 } from "lucide-react";
-import { Button, Field, Input, Select, Textarea } from "../../components/ui";
+import { useMemo, useState, type ReactNode } from "react";
+import { Boxes, ChevronDown, Trash2 } from "lucide-react";
+import { Badge, Button, Field, Input, Select, Textarea } from "../../components/ui";
+import { cn } from "../../lib/cn";
 import { useModelCatalog } from "../../state/useModelCatalog";
 import { HARNESS_IDS, HARNESS_LABELS } from "../settings/types";
 import { nodeDef } from "./nodeDefs";
+import { formatDuration, summarizeNodeData } from "./nodeSummary";
 import type {
   AgentTaskNodeData,
   ApprovalNodeData,
@@ -51,6 +53,64 @@ function safeNodeDef(kind: string) {
 }
 
 /**
+ * Collapsible inspector section. Native-looking disclosure so the panel
+ * stays scannable: Basics first, Configuration open, and the read-only
+ * Inputs & Outputs / Runtime / Validation sections below the fold.
+ */
+function InspectorSection({
+  title,
+  badge,
+  defaultOpen = true,
+  children,
+}: {
+  title: string;
+  badge?: ReactNode;
+  defaultOpen?: boolean;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <section className="border border-line rounded-lg overflow-hidden">
+      <button
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        className="w-full flex items-center gap-1.5 px-3 py-2 bg-surface-2 hover:bg-surface-2/70 transition-colors text-left"
+      >
+        <ChevronDown
+          className={cn("size-3.5 text-faint transition-transform", !open && "-rotate-90")}
+          aria-hidden="true"
+        />
+        <span className="eyebrow flex-1">{title}</span>
+        {badge}
+      </button>
+      {open ? <div className="p-3 flex flex-col gap-3 bg-surface">{children}</div> : null}
+    </section>
+  );
+}
+
+function IoList({ title, items }: { title: string; items: string[] }) {
+  return (
+    <div className="min-w-0">
+      <div className="eyebrow mb-1.5">{title}</div>
+      {items.length ? (
+        <div className="flex flex-wrap gap-1">
+          {items.map((i) => (
+            <span
+              key={i}
+              className="px-1.5 py-0.5 rounded-sm border border-line bg-surface-2 font-mono text-[10.5px] text-ink"
+            >
+              {i}
+            </span>
+          ))}
+        </div>
+      ) : (
+        <p className="text-[11.5px] text-faint">None</p>
+      )}
+    </div>
+  );
+}
+
+/**
  * Edits the selected node's configuration. Every field writes straight
  * through to node.data so the canvas and the inspector never disagree.
  */
@@ -67,8 +127,9 @@ export function Inspector({
     return (
       <div className="p-4">
         <div className="eyebrow mb-2">Inspector</div>
-        <p className="text-[13px] text-muted">
-          Select a step to edit what it does.
+        <p className="text-[13px] text-muted leading-relaxed">
+          Select a step to see its configuration, inputs and outputs, last
+          run result, and any validation issues.
         </p>
       </div>
     );
@@ -77,6 +138,9 @@ export function Inspector({
   const def = safeNodeDef(node.type);
   const Icon = def.icon;
   const set = (patch: Partial<HiveNodeData>) => onChange(node.id, patch);
+  const summary = summarizeNodeData(node.type, node.data);
+  const runtime = node.data.runtime;
+  const nodeIssues = node.data.issues ?? [];
 
   return (
     <div className="flex flex-col h-full">
@@ -84,10 +148,17 @@ export function Inspector({
         <div className="flex items-center gap-2 min-w-0">
           <Icon className="size-4 text-accent shrink-0" aria-hidden="true" />
           <div className="min-w-0">
-            <div className="eyebrow">{def.label}</div>
+            <div className="eyebrow">
+              {"category" in def ? `${def.category} · ${def.label}` : def.label}
+            </div>
             <div className="text-sm font-semibold text-ink truncate">
               {node.data.label}
             </div>
+            {"description" in def ? (
+              <div className="text-[11px] text-muted leading-snug line-clamp-2">
+                {def.description}
+              </div>
+            ) : null}
           </div>
         </div>
         <Button
@@ -100,17 +171,39 @@ export function Inspector({
         </Button>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-4 flex flex-col gap-4">
-        <Field label="Name">
-          {(id) => (
-            <Input
-              id={id}
-              value={node.data.label}
-              onChange={(e) => set({ label: e.target.value })}
-            />
-          )}
-        </Field>
+      <div className="flex-1 overflow-y-auto p-3 flex flex-col gap-3">
+        <InspectorSection title="Basics">
+          <Field label="Name">
+            {(id) => (
+              <Input
+                id={id}
+                value={node.data.label}
+                onChange={(e) => set({ label: e.target.value })}
+              />
+            )}
+          </Field>
+          {summary.rows.length > 0 ? (
+            <dl className="rounded-md border border-line bg-surface-2/60 px-2.5 py-2 flex flex-col gap-1.5">
+              {summary.rows.map((r) => (
+                <div key={r.label} className="flex items-baseline gap-2 min-w-0">
+                  <dt className="text-[9.5px] uppercase tracking-wide text-faint shrink-0 w-20 truncate">
+                    {r.label}
+                  </dt>
+                  <dd
+                    className={cn(
+                      "text-[11.5px] text-ink min-w-0 break-words line-clamp-3",
+                      r.mono && "font-mono",
+                    )}
+                  >
+                    {r.value}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          ) : null}
+        </InspectorSection>
 
+        <InspectorSection title="Configuration">
         {node.type === "trigger" ? (
           <TriggerFields data={node.data as TriggerNodeData} set={set} />
         ) : null}
@@ -304,6 +397,124 @@ export function Inspector({
             set={set}
           />
         ) : null}
+        </InspectorSection>
+
+        <InspectorSection title="Inputs & Outputs" defaultOpen={false}>
+          <div className="grid grid-cols-2 gap-3">
+            <IoList title="Inputs" items={summary.inputs} />
+            <IoList title="Outputs" items={summary.outputs} />
+          </div>
+          {summary.variables.length > 0 ? (
+            <div>
+              <div className="eyebrow mb-1.5">Variables used</div>
+              <div className="flex flex-wrap gap-1">
+                {summary.variables.map((v) => (
+                  <span
+                    key={v}
+                    className="px-1.5 py-0.5 rounded-sm border border-line bg-surface-2 font-mono text-[10.5px] text-ink"
+                  >
+                    {`{{${v}}}`}
+                  </span>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <p className="text-[11.5px] text-faint leading-snug">
+              No template variables referenced. Steps usually pass data
+              through the previous output.
+            </p>
+          )}
+        </InspectorSection>
+
+        <InspectorSection
+          title="Runtime"
+          defaultOpen={false}
+          badge={
+            runtime ? (
+              <Badge
+                tone={
+                  runtime.stepStatus === "success"
+                    ? "ok"
+                    : runtime.stepStatus === "failed"
+                      ? "danger"
+                      : runtime.stepStatus === "waiting_approval"
+                        ? "warn"
+                        : "neutral"
+                }
+              >
+                {runtime.stepStatus.replace(/_/g, " ")}
+              </Badge>
+            ) : undefined
+          }
+        >
+          {runtime ? (
+            <div className="flex flex-col gap-2">
+              <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[11.5px]">
+                <dt className="text-faint">Status</dt>
+                <dd className="text-ink">{runtime.stepStatus.replace(/_/g, " ")}</dd>
+                <dt className="text-faint">Started</dt>
+                <dd className="text-ink">{new Date(runtime.startedAt).toLocaleString()}</dd>
+                <dt className="text-faint">Duration</dt>
+                <dd className="text-ink">
+                  {runtime.durationMs != null ? formatDuration(runtime.durationMs) : "—"}
+                </dd>
+              </dl>
+              {runtime.errorPreview ? (
+                <div>
+                  <div className="eyebrow mb-1 text-danger">Error</div>
+                  <pre className="font-mono text-[11px] text-danger bg-danger-soft/60 border border-danger/40 rounded-md px-2 py-1.5 whitespace-pre-wrap break-words max-h-32 overflow-y-auto">
+                    {runtime.errorPreview}
+                  </pre>
+                </div>
+              ) : null}
+              {runtime.outputPreview ? (
+                <div>
+                  <div className="eyebrow mb-1">
+                    {runtime.stepStatus === "waiting_approval" ? "Waiting on" : "Output"}
+                  </div>
+                  <pre className="font-mono text-[11px] text-ink bg-surface-2 border border-line rounded-md px-2 py-1.5 whitespace-pre-wrap break-words max-h-32 overflow-y-auto">
+                    {runtime.outputPreview}
+                  </pre>
+                </div>
+              ) : null}
+              {!runtime.errorPreview && !runtime.outputPreview ? (
+                <p className="text-[11.5px] text-faint">No output recorded for this run yet.</p>
+              ) : null}
+            </div>
+          ) : (
+            <p className="text-[11.5px] text-faint leading-snug">
+              No run recorded for this step yet. Run the workflow to see its
+              last output here.
+            </p>
+          )}
+        </InspectorSection>
+
+        <InspectorSection
+          title="Validation"
+          defaultOpen={nodeIssues.length > 0}
+          badge={
+            nodeIssues.length > 0 ? (
+              <Badge tone={nodeIssues.some((i) => i.severity === "error") ? "danger" : "warn"}>
+                {nodeIssues.length}
+              </Badge>
+            ) : undefined
+          }
+        >
+          {nodeIssues.length ? (
+            <ul className="flex flex-col gap-1.5">
+              {nodeIssues.map((issue, i) => (
+                <li key={i} className="flex items-start gap-2 text-[12px]">
+                  <Badge tone={issue.severity === "error" ? "danger" : "warn"}>
+                    {issue.severity}
+                  </Badge>
+                  <span className="text-muted leading-snug">{issue.message}</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-[11.5px] text-faint">No issues for this step.</p>
+          )}
+        </InspectorSection>
       </div>
     </div>
   );
