@@ -311,6 +311,14 @@ export interface Config {
       maxRepairs: number;
       /** Overrides test-command detection; empty means detect. */
       testCommand: string;
+      /**
+       * Who accepts a staged run's diff. "manual" waits for a human
+       * (the only mode that can reach the Verified tier); "auto-approve"
+       * lets internal steps proceed without clicks and caps the tier at
+       * Reviewed. External gates (push/PR/merge/publish) are manual in
+       * both modes. See HIVE_V2_PLAN.md D9/D10.
+       */
+      approvalMode: "manual" | "auto-approve";
     };
     /**
      * Sub-agent fan-out: one request split across several agents that run
@@ -873,6 +881,7 @@ export function createDefaultConfig(): Config {
         plan: true,
         maxRepairs: 2,
         testCommand: "",
+        approvalMode: "manual",
       },
       fanout: {
         enabled: true,

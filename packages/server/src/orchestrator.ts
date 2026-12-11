@@ -29,9 +29,11 @@ import {
 } from "./pipeline";
 import {
   appendCanonEvent,
+  createCanonApproval,
   createCanonTask,
   recordCanonVerification,
   transitionCanonTask,
+  type ApprovalMode,
   type JudgeVerdict,
   type MechanicalVerdict,
 } from "./db/canonicalTasks";
@@ -1363,13 +1365,15 @@ ${briefing.text}`
         });
       }
     };
+    const approvalMode: ApprovalMode =
+      pipelineConfig.approvalMode ?? "manual";
     recordCanon("canonical task creation", () => {
       const canon = createCanonTask({
         sessionId: task.sessionId,
         projectId: task.projectId,
         repoPath: cwd,
         prompt: task.prompt,
-        approvalMode: "manual",
+        approvalMode,
       });
       canonTaskId = canon.id;
       transitionCanonTask(canon.id, "planning");
@@ -1656,6 +1660,17 @@ ${briefing.text}`
         judge: judgeVerdict,
         human: { state: "pending" },
       });
+      // Diff-acceptance gate (plan D9): pending for a human in manual mode,
+      // auto-decided in auto-approve mode. Either way the human layer stays
+      // "pending" here — auto-approval caps the tier at Reviewed (D10) and
+      // is never recorded as human acceptance.
+      if (result.success) {
+        createCanonApproval(canonTaskId, {
+          gate: "diff-acceptance",
+          mode: approvalMode,
+          detail: "Accept the staged diff",
+        });
+      }
       transitionCanonTask(
         canonTaskId,
         result.success ? "review_required" : "failed",

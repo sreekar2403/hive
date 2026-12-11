@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   appendCanonEvent,
+  applyHumanVerdict,
   canAutoProceed,
   computeReadyKeys,
   createCanonApproval,
@@ -288,6 +289,40 @@ describe("canonical task lifecycle", () => {
       human: { state: "accepted" },
     });
     expect(failed.tier).toBe("failed");
+  });
+
+  it("applies a human verdict over the latest verification and re-derives the tier", () => {
+    const task = createCanonTask({ prompt: "Human layer" });
+    recordCanonVerification(task.id, {
+      mechanical: { state: "pass" },
+      judge: { state: "pass", harness: "codex" },
+      human: { state: "pending" },
+    });
+
+    const verified = applyHumanVerdict(task.id, {
+      state: "accepted",
+      actor: "sreekar",
+    });
+    expect(verified?.tier).toBe("verified");
+    expect(verified?.judge.harness).toBe("codex");
+
+    const rejected = applyHumanVerdict(task.id, {
+      state: "rejected",
+      actor: "sreekar",
+    });
+    expect(rejected?.tier).toBe("failed");
+
+    // History is appended, never rewritten: pending → verified → failed.
+    expect(listCanonVerifications(task.id).map((v) => v.tier)).toEqual([
+      "reviewed",
+      "verified",
+      "failed",
+    ]);
+    expect(
+      applyHumanVerdict(createCanonTask({ prompt: "No verifications" }).id, {
+        state: "accepted",
+      }),
+    ).toBeNull();
   });
 
   it("auto-decides internal approvals only in auto-approve mode", () => {

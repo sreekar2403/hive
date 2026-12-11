@@ -829,7 +829,7 @@ export function listCanonVerifications(taskId: string): CanonVerification[] {
   ensureCanonicalTables();
   const rows = database
     .prepare(
-      `SELECT * FROM canon_verifications WHERE task_id = ? ORDER BY created_at`,
+      `SELECT * FROM canon_verifications WHERE task_id = ? ORDER BY rowid`,
     )
     .all(taskId) as Array<Record<string, unknown>>;
   return rows.map((r) => ({
@@ -906,11 +906,32 @@ export function decideCanonApproval(
     .run(decision, actor, Date.now(), approvalId);
 }
 
+/**
+ * Applies a human verdict on top of the latest verification: mechanical and
+ * judge layers carry over, the tier is re-derived, and the new row is
+ * appended as history (never rewritten). This is the transition from
+ * Reviewed to Verified when the human accepts — or to Failed on rejection.
+ * Returns null when the task has no verification yet.
+ */
+export function applyHumanVerdict(
+  taskId: string,
+  human: HumanVerdict,
+): CanonVerification | null {
+  const existing = listCanonVerifications(taskId);
+  const latest = existing[existing.length - 1];
+  if (!latest) return null;
+  return recordCanonVerification(taskId, {
+    mechanical: latest.mechanical,
+    judge: latest.judge,
+    human,
+  });
+}
+
 export function listCanonApprovals(taskId: string): CanonApproval[] {
   ensureCanonicalTables();
   const rows = database
     .prepare(
-      `SELECT * FROM canon_approvals WHERE task_id = ? ORDER BY created_at`,
+      `SELECT * FROM canon_approvals WHERE task_id = ? ORDER BY rowid`,
     )
     .all(taskId) as Array<Record<string, unknown>>;
   return rows.map((r) => ({

@@ -12,6 +12,7 @@ import { Orchestrator, pickJudgeHarness } from "./orchestrator";
 import { createDefaultConfig, type Config } from "./config";
 import {
   getCanonTask,
+  listCanonApprovals,
   listCanonTasksBySession,
   listCanonVerifications,
 } from "./db/canonicalTasks";
@@ -93,7 +94,9 @@ afterEach(() => {
   fs.rmSync(repo, { recursive: true, force: true });
 });
 
-function stagedConfig(): Config {
+function stagedConfig(
+  approvalMode: "manual" | "auto-approve" = "manual",
+): Config {
   const config = createDefaultConfig();
   config.loop.maxIterations = 1;
   config.loop.pipeline = {
@@ -101,6 +104,7 @@ function stagedConfig(): Config {
     plan: false,
     maxRepairs: 0,
     testCommand: "",
+    approvalMode,
   };
   config.loop.fanout = { ...config.loop.fanout, enabled: false };
   config.permission = { ...config.permission, enabled: false };
@@ -178,6 +182,13 @@ describe("staged pipeline independent judge", () => {
       harness: "judge",
     });
     expect(verification.human.state).toBe("pending");
+    // Manual mode: diff-acceptance waits for a human.
+    const [approval] = listCanonApprovals(canon.id);
+    expect(approval).toMatchObject({
+      gate: "diff-acceptance",
+      mode: "manual",
+      state: "pending",
+    });
     // The writer was never asked to review its own work.
     expect(writer.prompts.join("\n")).not.toContain(
       "Review the change you just made",
@@ -249,6 +260,40 @@ describe("staged pipeline independent judge", () => {
     );
     expect(verification.mechanical.checks?.[0].exitCode).toBe(0);
     // Judge + mechanical pass, human still pending ⇒ reviewed, not verified.
+    expect(verification.tier).toBe("reviewed");
+  });
+
+  it("auto-approve decides the internal gate but never masquerades as human acceptance", async () => {
+    const writer = writerHarness();
+    const judge = judgeHarness("APPROVE\nClean.");
+    const orchestrator = orchestratorFor(
+      stagedConfig("auto-approve"),
+      new Map<string, Harness>([
+        ["writer", writer],
+        ["judge", judge],
+      ]),
+    );
+
+    const parent = await orchestrator.createTask(
+      "j5",
+      "append a line to the readme",
+      "writer",
+    );
+    const finished = await orchestrator.executeTask(parent.id);
+
+    expect(finished.status).toBe("completed");
+    const [canon] = listCanonTasksBySession("j5");
+    expect(canon.approval_mode).toBe("auto-approve");
+    const [approval] = listCanonApprovals(canon.id);
+    expect(approval).toMatchObject({
+      gate: "diff-acceptance",
+      mode: "auto-approve",
+      state: "approved",
+      actor: "auto-approve",
+    });
+    // Tier honesty: auto-approval is not human verification.
+    const [verification] = listCanonVerifications(canon.id);
+    expect(verification.human.state).toBe("pending");
     expect(verification.tier).toBe("reviewed");
   });
 
