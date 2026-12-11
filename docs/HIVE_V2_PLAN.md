@@ -439,9 +439,31 @@ Branch: `docs/hive-v2-plan` (created from `main` @ `0065b67`).
 | `ad90231` | P0: `mcp.allowedRoots` deny-by-default (extracted pure `scripts/mcpRoots.ts` + tests, startup warning, actionable deny message); README drift fixed (spend caps were listed upcoming but shipped as F2; MCP bullet corrected to outbound-only since inbound `hive mcp` exists) | `mcpRoots.test.ts` + `config.test.ts` (19 tests) pass; server `tsc --noEmit` clean; eslint clean; live smoke: `hive mcp` prints the deny warning to stderr and exits on EOF |
 | `fc5d221` | §5a judge wiring on the legacy staged path: `LoopState.currentHarness` (separate from the session-pairing field), `pickJudgeHarness` (first enabled ≠ implementer, direct locals excluded), judge runs pinned on a fresh engine with no history/resume/briefing, verdict parsed from first line; null verdict keeps pipeline heuristic semantics and never fabricates independence | `stagedJudge.test.ts` (6 tests: pick rules, APPROVE completes, REQUEST_CHANGES fails with judge reason, single-harness fallback issues no self-review) + pipeline/loopEngine/fan-out/config suites — 93 tests pass; shared+server typecheck clean; eslint clean |
 
-Done so far: P0 complete; §5a (judge wiring) complete on the legacy staged path.
-**Not yet done (P1 remainder):** canonical persistence (§3.1 entities/migrations),
-planner role-DAG schema + coordinator ready-set/dependencies, project-declared
-verification commands + verdict tiers (§5b–d incl. feedback-signa­l redefinition),
-approval modes (§7), delivery ladder replacing fan-out auto-merge on the canonical
-path, UI (§9). Legacy paths remain fully functional behind the freeze (D4/D8).
+| `8c59465` | Canonical core (§3.1): `db/canonicalTasks.ts` — tasks/subtasks/runs/events/verifications/approvals in SQLite, validated task state machine, plan validation (cycles/deps/writer-overlap warnings), ready-set computation, `deriveTier`, approval gating (`canAutoProceed`: external never auto) | `canonicalTasks.test.ts` (17 tests) |
+| `a9c5113` | Staged pipeline records into the canonical core: task linked by session, stage events appended, verification recorded with derived tier (mechanical from test stage, judge captured, human pending ⇒ caps at Reviewed) | canonical assertions in `stagedJudge.test.ts` |
+| `2436007` | Project-declared mechanical checks (D11): pipeline runs a command *list* with per-check evidence + repair loop; `.hive/verification.json` loader (`declaredVerificationCommands`) wired in the orchestrator, canonical layer records per-check results | `pipeline.test.ts` (declared loader + multi-check repair), staged declared-check test |
+| `b425845` | Approval modes: `loop.pipeline.approvalMode` config (manual\|auto-approve, settings-validated); canonical diff-acceptance approvals (manual⇒pending, auto⇒decided, tier still capped — auto-approval is not human acceptance); `applyHumanVerdict` re-derives tier over appended history | canonical + staged tests |
+| `ec8150b` | API (§8): `GET /api/v1/canonical/tasks[/:id]` (full record), `POST /tasks/:id/human-verdict` (completes Verified tier, decides the pending approval, transitions review_required→approved/failed) | `routes/canonical.test.ts` (3 tests over real HTTP) |
+| `53ca3d8` | **Bug found by live smoke:** `/api` version shim compared the mount-stripped `req.path` to `/api/v1` and never called `next()` — every `/api/v1/*` request 308-looped (`/api/v1/v1/...`). Extracted `apiVersionShim` checking `originalUrl` with proper `next()` | `apiVersion.test.ts` (4 tests); live: `/api/v1/capacity` 200, `/api/capacity` redirects once to 200 |
+| `b9ed290` | **Bug found by live run:** opencode v2.5.1 removed `--pure`/`--dir` (hard error). Adapter + health probe + profile + docs updated; workspace resolves from spawn cwd | harness suites pass; live run edits land in the right repo |
+| `4d326a1` | **Bug found by live run:** codex-cli 0.146 emits item-based events; parser produced 0 parseable events. Added `item.started/completed` + `turn.completed` handling (legacy envelope kept), pinned with captured shapes | `newParsers.test.ts` (+2 tests) |
+| `b078878` | **Bug found by live run:** judge CLIs emit a preamble agent message before the verdict, so first-line parsing missed APPROVE. `parseJudgeVerdict` scans for the first line *starting* with the verdict token | `parseJudgeVerdict` tests (4) |
+
+**Live test-out (2026-12-11, real CLIs, throwaway git repo, isolated DB):**
+staged pipeline with pipeline enabled in-memory — OpenCode writer appended the
+requested line to the temp repo's README (correct directory via spawn cwd) →
+Hive ran the repo's declared check (`git rev-parse --verify HEAD`, exit 0) →
+**Codex judge independently approved with reasons** → canonical tier
+`reviewed`, status `review_required`, manual diff-acceptance approval pending.
+HTTP smoke (isolated DB): `/health` 200, canonical list/detail 200, human-verdict
+POST ⇒ tier `verified`, status `approved`. Full suite: **792 tests / 72 files pass**;
+`pnpm typecheck` (shared+server+client) clean.
+
+Done so far: P0 complete; §5a–c complete on the legacy staged path (judge wiring,
+declared checks, tiers, approval modes, canonical recording + API).
+**Not yet done (P1 remainder / P2):** planner role-DAG *execution* + coordinator
+ready-set scheduling with context handoff (store/validation/ready-set exist;
+execution path does not), delivery ladder enforcement replacing fan-out auto-merge
+on the canonical path, Second Brain feedback redefinition (§5d — needs its own
+careful slice against the aggregated stats format), UI (§9 screens). Legacy paths
+remain fully functional behind the freeze (D4/D8).
