@@ -49,6 +49,7 @@ import attachmentRoutes from "./routes/attachments";
 import { startCronRunner } from "./scheduler/cronRunner";
 import { recoverInterruptedRuns } from "./workflows/executor";
 import eventsRouter, { broadcast } from "./routes/events";
+import { apiVersionShim } from "./apiVersion";
 import {
   appendMessage,
   ensureSession,
@@ -151,11 +152,9 @@ class HiveServer {
     // Compatibility shim: redirect pre-v1 /api/* to /api/v1/* so existing
     // clients and MCP clients keep working after the versioned mount.
     // Placed before auth so unauthenticated callers are redirected rather
-    // than rejected with 401.
-    app.use("/api", (req, res) => {
-      if (req.path.startsWith("/api/v1")) return;
-      res.redirect(308, req.originalUrl.replace(/^\/api/, "/api/v1"));
-    });
+    // than rejected with 401. See apiVersion.ts for why the check must run
+    // against originalUrl (and why it must call next()).
+    app.use("/api", apiVersionShim);
     app.use(authMiddleware(this.config));
     app.use(express.static(publicDir));
 
