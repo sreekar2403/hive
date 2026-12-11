@@ -48,7 +48,21 @@ export class OpenCodeHarness implements Harness {
     const args = ["run", "--auto", "--format", "json", "--thinking"];
 
     const model = options?.model || this._model;
-    if (model) args.push("--model", model);
+    if (model) {
+      // opencode v2 addresses models as `provider/model` only; a bare name
+      // (the old seeded default was "claude-sonnet-4") is a hard CLI error:
+      // "Invalid model reference". Routing/catalogue ids always contain the
+      // slash, so a bare value can only be a stale default or a guess —
+      // drop it and let opencode use its own configured default instead of
+      // failing the whole run.
+      if (model.includes("/")) {
+        args.push("--model", model);
+      } else {
+        console.warn(
+          `[harness] opencode: ignoring invalid model reference "${model}" (expected provider/model); using opencode's configured default.`,
+        );
+      }
+    }
     if (options?.agent) args.push("--agent", options.agent);
 
     // Resume the chat's native session when asked (`-s` is the short

@@ -739,21 +739,25 @@ export function createDefaultConfig(): Config {
       opencode: {
         enabled: false,
         path: "opencode",
-        defaultModel: "claude-sonnet-4",
+        // Empty = opencode's own configured default. A bare model name is
+        // not a valid opencode v2 reference (it wants provider/model).
+        defaultModel: "",
         args: [],
         concurrency: 2,
       },
       "claude-code": {
         enabled: false,
         path: "claude",
-        defaultModel: "claude-sonnet-4",
+        // Claude Code's documented alias; full ids also work via Settings.
+        defaultModel: "sonnet",
         args: [],
         concurrency: 2,
       },
       pi: {
         enabled: false,
         path: "pi",
-        defaultModel: "claude-sonnet-4",
+        // Empty = pi's own configured default (pi also wants provider/model).
+        defaultModel: "",
         args: [],
         concurrency: 2,
       },

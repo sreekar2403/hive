@@ -66,6 +66,27 @@ describe("opencode arguments", () => {
     expect(captured).toContain("go");
   });
 
+  it("never sends --pure or --dir (removed in opencode v2)", async () => {
+    await new OpenCodeHarness().execute("go", { cwd: "C:/some/repo" });
+    expect(captured).not.toContain("--pure");
+    expect(captured).not.toContain("--dir");
+  });
+
+  it("passes provider/model model references through", async () => {
+    await new OpenCodeHarness().execute("go", {
+      model: "anthropic/claude-sonnet-4-5",
+    });
+    const at = captured.indexOf("--model");
+    expect(at).toBeGreaterThan(-1);
+    expect(captured[at + 1]).toBe("anthropic/claude-sonnet-4-5");
+  });
+
+  it("drops bare model names that opencode v2 would hard-reject", async () => {
+    await new OpenCodeHarness("opencode", "claude-sonnet-4").execute("go");
+    expect(captured).not.toContain("--model");
+    expect(captured).not.toContain("claude-sonnet-4");
+  });
+
   it("adds no --file when nothing is attached", async () => {
     await new OpenCodeHarness().execute("go");
     expect(captured).not.toContain("--file");
