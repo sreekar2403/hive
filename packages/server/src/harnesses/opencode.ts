@@ -39,13 +39,13 @@ export class OpenCodeHarness implements Harness {
     // watches the tool-call stream and stops the agent on a destructive
     // command itself (permissions.ts + runtimeGuard.ts), and asks a human
     // through the UI, where there is somebody who can actually answer.
-    const args = ["run", "--pure", "--auto", "--format", "json", "--thinking"];
-
-    // opencode runs a local server of its own and resolves the workspace
-    // itself, so inheriting the spawn cwd is not enough — without --dir it
-    // happily works in the wrong directory and reports the project's files
-    // as missing.
-    if (options?.cwd) args.push("--dir", options.cwd);
+    // opencode v2 removed both `--pure` and `--dir` (verified against
+    // `opencode run --help` on v2.5.1: unknown flags are a hard error, which
+    // `hive doctor --deep` exists to catch). The workspace is now resolved
+    // from the spawn directory, which runner.ts sets from `options.cwd`;
+    // the v2 `--worktree` flag is deliberately unused because Hive owns
+    // worktree lifecycle itself (branches.ts).
+    const args = ["run", "--auto", "--format", "json", "--thinking"];
 
     const model = options?.model || this._model;
     if (model) args.push("--model", model);

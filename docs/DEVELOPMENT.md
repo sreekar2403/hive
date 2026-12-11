@@ -183,9 +183,9 @@ it's how a saved setting reaches the Router and LoopEngine without a restart —
 lost on restart. The Kanban board is _not_ the Orchestrator's task list — it's a separate SQLite
 table (`kanban_tasks`) with its own CRUD. Don't assume moving a card runs anything.
 
-**opencode needs `--dir`.** It runs a server of its own and resolves the workspace independently of
-the spawn cwd, so without `--dir` a task silently runs in the wrong directory. `options.model` also
-maps to a different flag per CLI (`-m`, `--model`).
+**opencode v2 dropped `--pure` and `--dir`.** Both are hard errors on the v2 CLI, and the workspace
+now resolves from the spawn cwd `runner.ts` sets — the adapter sends neither flag. `options.model`
+also maps to a different flag per CLI (`-m`, `--model`).
 
 **Changed files are detected post-hoc**, with `git diff --name-only HEAD` and `git status
 --porcelain` against the cwd. A harness running outside a git working tree reports no files changed
