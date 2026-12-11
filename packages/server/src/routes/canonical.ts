@@ -27,10 +27,12 @@ function parseLimit(raw: unknown): number {
   return Number.isFinite(n) ? n : 50;
 }
 
-// GET /api/v1/canonical/tasks?sessionId=&status=&limit=
+// GET /api/v1/canonical/tasks?sessionId=&projectId=&status=&limit=
 router.get("/tasks", (req: Request, res: Response) => {
   const sessionId =
     typeof req.query.sessionId === "string" ? req.query.sessionId : null;
+  const projectId =
+    typeof req.query.projectId === "string" ? req.query.projectId : null;
   const status =
     typeof req.query.status === "string"
       ? (req.query.status as CanonTaskStatus)
@@ -38,6 +40,7 @@ router.get("/tasks", (req: Request, res: Response) => {
   res.json({
     tasks: listCanonTasks({
       sessionId,
+      projectId,
       status,
       limit: parseLimit(req.query.limit),
     }),

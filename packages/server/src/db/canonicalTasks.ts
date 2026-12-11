@@ -254,6 +254,8 @@ export interface CanonTask {
   acceptance_criteria: string[];
   approval_mode: ApprovalMode;
   status: CanonTaskStatus;
+  /** Tier of the latest verification, when the row was read via a list query. */
+  latest_tier?: VerdictTier | null;
   plan_version: number;
   created_at: number;
   updated_at: number;
@@ -433,6 +435,7 @@ function rowToTask(row: Record<string, unknown>): CanonTask {
     acceptance_criteria: JSON.parse(String(row.acceptance_criteria ?? "[]")),
     approval_mode: row.approval_mode as ApprovalMode,
     status: row.status as CanonTaskStatus,
+    latest_tier: (row.latest_tier as VerdictTier | undefined) ?? null,
     plan_version: Number(row.plan_version),
     created_at: Number(row.created_at),
     updated_at: Number(row.updated_at),
@@ -479,6 +482,7 @@ export function createCanonTask(input: {
     acceptance_criteria: input.acceptanceCriteria ?? [],
     approval_mode: input.approvalMode ?? "manual",
     status: "created",
+    latest_tier: null,
     plan_version: 0,
     created_at: now,
     updated_at: now,
@@ -518,6 +522,7 @@ export function getCanonTask(id: string): CanonTask | null {
 export function listCanonTasks(
   filter: {
     sessionId?: string | null;
+    projectId?: string | null;
     status?: CanonTaskStatus | null;
     limit?: number;
   } = {},
@@ -529,6 +534,10 @@ export function listCanonTasks(
     clauses.push("session_id = ?");
     params.push(filter.sessionId);
   }
+  if (filter.projectId) {
+    clauses.push("project_id = ?");
+    params.push(filter.projectId);
+  }
   if (filter.status) {
     clauses.push("status = ?");
     params.push(filter.status);
@@ -537,7 +546,10 @@ export function listCanonTasks(
   const limit = Math.min(Math.max(filter.limit ?? 50, 1), 200);
   const rows = database
     .prepare(
-      `SELECT * FROM canon_tasks ${where} ORDER BY rowid DESC LIMIT ?`,
+      `SELECT canon_tasks.*,
+              (SELECT tier FROM canon_verifications v
+               WHERE v.task_id = canon_tasks.id ORDER BY v.rowid DESC LIMIT 1) AS latest_tier
+       FROM canon_tasks ${where} ORDER BY canon_tasks.rowid DESC LIMIT ?`,
     )
     .all(...params, limit) as Array<Record<string, unknown>>;
   return rows.map(rowToTask);

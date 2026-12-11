@@ -13,6 +13,7 @@ import {
   getCanonTask,
   listCanonApprovals,
   listCanonEvents,
+  listCanonTasks,
   listCanonTasksBySession,
   listCanonVerifications,
   listCanonSubtasks,
@@ -323,6 +324,24 @@ describe("canonical task lifecycle", () => {
         state: "accepted",
       }),
     ).toBeNull();
+  });
+
+  it("lists by project with the latest verification tier attached", () => {
+    const mine = createCanonTask({ prompt: "Mine", projectId: "proj-1" });
+    const other = createCanonTask({ prompt: "Other", projectId: "proj-2" });
+    recordCanonVerification(mine.id, {
+      mechanical: { state: "pass" },
+      judge: { state: "pass" },
+      human: { state: "pending" },
+    });
+
+    const listed = listCanonTasks({ projectId: "proj-1" });
+    expect(listed.map((t) => t.id)).toEqual([mine.id]);
+    expect(listed[0].latest_tier).toBe("reviewed");
+    expect(
+      listCanonTasks({ projectId: "proj-2" }).map((t) => t.id),
+    ).toEqual([other.id]);
+    expect(listed[0].prompt).toBe("Mine");
   });
 
   it("auto-decides internal approvals only in auto-approve mode", () => {
