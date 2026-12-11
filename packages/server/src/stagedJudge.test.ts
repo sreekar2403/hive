@@ -217,6 +217,41 @@ describe("staged pipeline independent judge", () => {
     });
   });
 
+  it("records project-declared mechanical checks in the canonical verification", async () => {
+    fs.mkdirSync(path.join(repo, ".hive"), { recursive: true });
+    fs.writeFileSync(
+      path.join(repo, ".hive", "verification.json"),
+      JSON.stringify({ commands: ["git rev-parse --verify HEAD"] }),
+    );
+    const writer = writerHarness();
+    const judge = judgeHarness("APPROVE\nClean.");
+    const orchestrator = orchestratorFor(
+      stagedConfig(),
+      new Map<string, Harness>([
+        ["writer", writer],
+        ["judge", judge],
+      ]),
+    );
+
+    const parent = await orchestrator.createTask(
+      "j4",
+      "append a line to the readme",
+      "writer",
+    );
+    const finished = await orchestrator.executeTask(parent.id);
+
+    expect(finished.status).toBe("completed");
+    const [canon] = listCanonTasksBySession("j4");
+    const [verification] = listCanonVerifications(canon.id);
+    expect(verification.mechanical.state).toBe("pass");
+    expect(verification.mechanical.checks?.[0].command).toContain(
+      "git rev-parse",
+    );
+    expect(verification.mechanical.checks?.[0].exitCode).toBe(0);
+    // Judge + mechanical pass, human still pending ⇒ reviewed, not verified.
+    expect(verification.tier).toBe("reviewed");
+  });
+
   it("does not fabricate independence when only the writer exists", async () => {
     const writer = writerHarness();
     const orchestrator = orchestratorFor(

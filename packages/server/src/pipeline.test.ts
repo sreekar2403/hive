@@ -4,6 +4,7 @@ import os from "os";
 import path from "path";
 import {
   detectTestCommand,
+  declaredVerificationCommands,
   reviewDiff,
   runPipeline,
   type StageName,
@@ -376,5 +377,72 @@ describe("detectTestCommand", () => {
   it("detects pytest from pyproject.toml too", () => {
     write("pyproject.toml", "[tool.pytest]");
     expect(detectTestCommand(dir)).toBe("pytest");
+  });
+});
+
+describe("declared verification commands", () => {
+  let dir: string;
+
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "hive-declared-"));
+  });
+
+  afterEach(() => {
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  const writeDeclared = (contents: string) => {
+    fs.mkdirSync(path.join(dir, ".hive"), { recursive: true });
+    fs.writeFileSync(path.join(dir, ".hive", "verification.json"), contents);
+  };
+
+  it("reads the project's declared command list", () => {
+    writeDeclared(
+      JSON.stringify({ commands: ["npm run build", "npm run lint", ""] }),
+    );
+    expect(declaredVerificationCommands(dir)).toEqual([
+      "npm run build",
+      "npm run lint",
+    ]);
+  });
+
+  it("falls back to nothing for missing, malformed or shapeless files", () => {
+    expect(declaredVerificationCommands(dir)).toEqual([]);
+    writeDeclared("{ not json");
+    expect(declaredVerificationCommands(dir)).toEqual([]);
+    writeDeclared(JSON.stringify({ commands: "npm test" }));
+    expect(declaredVerificationCommands(dir)).toEqual([]);
+    writeDeclared(JSON.stringify({ commands: [42, null] }));
+    expect(declaredVerificationCommands(dir)).toEqual([]);
+  });
+
+  it("runs every declared check and repairs until all pass", async () => {
+    let bRuns = 0;
+    const exec = (command: string) => {
+      if (command.startsWith("git diff"))
+        return { ok: true, output: "+ const x = 1;\n" };
+      if (command === "check-b") {
+        bRuns++;
+        return bRuns === 1
+          ? { ok: false, output: "b failed" }
+          : { ok: true, output: "b ok" };
+      }
+      return { ok: true, output: "ok" };
+    };
+
+    const result = await runPipeline(
+      "ship it",
+      runner({ implement: { filesChanged: ["a.ts"] } }),
+      { cwd: dir, testCommands: ["check-a", "check-b"], exec },
+    );
+
+    expect(result.success).toBe(true);
+    const testStages = result.stages.filter((s) => s.stage === "test");
+    expect(testStages.map((s) => s.verdict)).toEqual(["failed", "passed"]);
+    expect(testStages[1].checks?.map((c) => [c.command, c.exitCode])).toEqual([
+      ["check-a", 0],
+      ["check-b", 0],
+    ]);
+    expect(testStages[0].checks?.map((c) => c.exitCode)).toEqual([0, 1]);
   });
 });

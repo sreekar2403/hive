@@ -21,7 +21,12 @@ import { SecondBrain } from "./secondBrain";
 import { keywords } from "./secondBrain/categorize";
 import { createHarnessSynthesizer } from "./secondBrain/synthesizer";
 import { effectiveAgentLimit } from "./capacity";
-import { runPipeline, detectTestCommand, type StageName } from "./pipeline";
+import {
+  runPipeline,
+  detectTestCommand,
+  declaredVerificationCommands,
+  type StageName,
+} from "./pipeline";
 import {
   appendCanonEvent,
   createCanonTask,
@@ -1587,11 +1592,16 @@ ${briefing.text}`
       transitionCanonTask(canonTaskId, "running");
     });
 
+    // Project-declared mechanical checks (`.hive/verification.json`) win
+    // over the configured/detected single test command (plan D11).
+    const declaredChecks = declaredVerificationCommands(cwd);
+
     const result = await runPipeline(task.prompt, runStage, {
       cwd,
       plan: pipelineConfig.plan,
       maxRepairs: pipelineConfig.maxRepairs,
       testCommand: pipelineConfig.testCommand || undefined,
+      testCommands: declaredChecks.length ? declaredChecks : undefined,
       judge,
       onStage: (stage, phase, stageResult) => {
         if (phase !== "end" || !stageResult) return;
@@ -1627,16 +1637,18 @@ ${briefing.text}`
         testStage?.verdict === "passed" || testStage?.verdict === "failed"
           ? {
               state: testStage.verdict === "passed" ? "pass" : "fail",
-              checks: [
-                {
-                  command:
-                    pipelineConfig.testCommand ||
-                    detectTestCommand(cwd) ||
-                    "(detected test command)",
-                  exitCode: testStage.verdict === "passed" ? 0 : 1,
-                  outputTail: (testStage.output ?? "").slice(-2000),
-                },
-              ],
+              checks: testStage.checks?.length
+                ? testStage.checks
+                : [
+                    {
+                      command:
+                        pipelineConfig.testCommand ||
+                        detectTestCommand(cwd) ||
+                        "(detected test command)",
+                      exitCode: testStage.verdict === "passed" ? 0 : 1,
+                      outputTail: (testStage.output ?? "").slice(-2000),
+                    },
+                  ],
             }
           : { state: "none" };
       recordCanonVerification(canonTaskId, {

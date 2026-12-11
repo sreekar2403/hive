@@ -39,6 +39,15 @@ export interface StageResult {
   output: string;
   filesChanged: string[];
   durationMs: number;
+  /** Per-command results, populated by the test stage when it runs checks. */
+  checks?: CheckResult[];
+}
+
+/** One mechanical check the pipeline ran itself and recorded as evidence. */
+export interface CheckResult {
+  command: string;
+  exitCode: number;
+  outputTail: string;
 }
 
 export interface PipelineResult {
@@ -78,6 +87,14 @@ export interface PipelineOptions {
    * skipped rather than faked.
    */
   testCommand?: string | null;
+  /**
+   * Project-declared mechanical checks (HIVE_V2_PLAN.md D11), run in order;
+   * any failure sends the change back to implement within the repair budget.
+   * Takes precedence over `testCommand` when non-empty. Declare them per
+   * repo in `.hive/verification.json` (`{ "commands": ["..."] }`) — see
+   * `declaredVerificationCommands` — or pass them directly here.
+   */
+  testCommands?: string[];
   /** Runs a shell command in `cwd`. Injected so tests don't spawn anything. */
   exec?: (command: string, cwd: string) => { ok: boolean; output: string };
   /** Reports progress as stages start and finish. */
@@ -140,6 +157,36 @@ export function detectTestCommand(cwd: string): string | null {
     return "pytest";
   }
   return null;
+}
+
+/**
+ * Mechanical checks the project itself declares in
+ * `<repo>/.hive/verification.json`:
+ *
+ *   { "commands": ["npm run build", "npm run lint"] }
+ *
+ * This is the per-project contract (HIVE_V2_PLAN.md D11): Hive runs exactly
+ * these commands itself and records each exit code as evidence, instead of
+ * guessing a single test command from ecosystem markers. Any problem —
+ * missing file, bad JSON, wrong shape — returns [] so callers fall back to
+ * configured/detected test commands rather than failing the run over a
+ * metadata file.
+ */
+export function declaredVerificationCommands(cwd: string): string[] {
+  try {
+    const raw = fs.readFileSync(
+      path.join(cwd, ".hive", "verification.json"),
+      "utf8",
+    );
+    const parsed: unknown = JSON.parse(raw);
+    const commands = (parsed as { commands?: unknown })?.commands;
+    if (!Array.isArray(commands)) return [];
+    return commands.filter(
+      (c): c is string => typeof c === "string" && c.trim().length > 0,
+    );
+  } catch {
+    return [];
+  }
 }
 
 function defaultExec(
@@ -287,6 +334,7 @@ export async function runPipeline(
     output = "",
     filesChanged: string[] = [],
     startedAt = Date.now(),
+    checks?: CheckResult[],
   ): StageResult => {
     const result: StageResult = {
       stage,
@@ -295,6 +343,7 @@ export async function runPipeline(
       output,
       filesChanged,
       durationMs: Date.now() - startedAt,
+      ...(checks ? { checks } : {}),
     };
     for (const file of filesChanged) touched.add(file);
     stages.push(result);
@@ -357,10 +406,18 @@ export async function runPipeline(
   }
 
   /* ---- implement (+ repair loop) ---- */
-  const testCommand =
-    options.testCommand === undefined
-      ? detectTestCommand(options.cwd)
-      : options.testCommand;
+  // Declared checks win; otherwise the legacy single test command
+  // (configured, or detected when the option is omitted entirely).
+  const testCommands: string[] = options.testCommands?.length
+    ? options.testCommands.filter((c) => c.trim().length > 0)
+    : options.testCommand === undefined
+      ? (() => {
+          const detected = detectTestCommand(options.cwd);
+          return detected ? [detected] : [];
+        })()
+      : options.testCommand
+        ? [options.testCommand]
+        : [];
 
   let attempt = 0;
   let lastImplementOutput = "";
@@ -416,36 +473,50 @@ export async function runPipeline(
     );
 
     /* ---- test ---- */
-    if (!testCommand) {
+    if (testCommands.length === 0) {
       record("test", "skipped", "This project has no test command to run.");
       break;
     }
 
     const testStart = Date.now();
     options.onStage?.("test", "start");
-    const testRun = exec(testCommand, options.cwd);
-    if (testRun.ok) {
+    const checkResults: CheckResult[] = testCommands.map((command) => {
+      const run = exec(command, options.cwd);
+      return {
+        command,
+        exitCode: run.ok ? 0 : 1,
+        outputTail: (run.output ?? "").slice(-2000),
+      };
+    });
+    const failedChecks = checkResults.filter((c) => c.exitCode !== 0);
+    const combinedOutput = checkResults
+      .map((c) => `$ ${c.command}\n${c.outputTail}`)
+      .join("\n");
+    if (failedChecks.length === 0) {
       record(
         "test",
         "passed",
-        `${testCommand} passed.`,
-        testRun.output,
+        `${testCommands.join("; ")} passed.`,
+        combinedOutput,
         [],
         testStart,
+        checkResults,
       );
       break;
     }
 
     const repairsLeft = maxRepairs - (attempt - 1);
+    const failedLabel = failedChecks.map((c) => c.command).join("; ");
     record(
       "test",
       "failed",
       repairsLeft > 0
-        ? `${testCommand} failed — sending it back to fix (${repairsLeft} attempt(s) left).`
-        : `${testCommand} still fails after ${maxRepairs} repair attempt(s).`,
-      testRun.output,
+        ? `${failedLabel} failed — sending it back to fix (${repairsLeft} attempt(s) left).`
+        : `${failedLabel} still fails after ${maxRepairs} repair attempt(s).`,
+      combinedOutput,
       [],
       testStart,
+      checkResults,
     );
 
     if (repairsLeft <= 0) {
