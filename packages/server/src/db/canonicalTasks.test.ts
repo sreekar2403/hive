@@ -118,7 +118,13 @@ describe("validatePlan", () => {
 
   it("rejects unknown dependencies, self-deps, duplicates and cycles", () => {
     const bad: PlanSubtaskInput[] = [
-      { key: "a", role: "custom", title: "A", prompt: "a", dependsOn: ["ghost"] },
+      {
+        key: "a",
+        role: "custom",
+        title: "A",
+        prompt: "a",
+        dependsOn: ["ghost"],
+      },
       { key: "b", role: "custom", title: "B", prompt: "b", dependsOn: ["b"] },
       { key: "b", role: "custom", title: "B again", prompt: "b" },
       { key: "c", role: "custom", title: "C", prompt: "c", dependsOn: ["d"] },
@@ -223,7 +229,13 @@ describe("canonical task lifecycle", () => {
     const task = createCanonTask({ prompt: "Broken plan" });
     expect(() =>
       saveCanonPlan(task.id, [
-        { key: "a", role: "custom", title: "A", prompt: "a", dependsOn: ["ghost"] },
+        {
+          key: "a",
+          role: "custom",
+          title: "A",
+          prompt: "a",
+          dependsOn: ["ghost"],
+        },
       ]),
     ).toThrow(/Invalid plan/);
     expect(listCanonSubtasks(task.id)).toEqual([]);
@@ -338,9 +350,9 @@ describe("canonical task lifecycle", () => {
     const listed = listCanonTasks({ projectId: "proj-1" });
     expect(listed.map((t) => t.id)).toEqual([mine.id]);
     expect(listed[0].latest_tier).toBe("reviewed");
-    expect(
-      listCanonTasks({ projectId: "proj-2" }).map((t) => t.id),
-    ).toEqual([other.id]);
+    expect(listCanonTasks({ projectId: "proj-2" }).map((t) => t.id)).toEqual([
+      other.id,
+    ]);
     expect(listed[0].prompt).toBe("Mine");
   });
 

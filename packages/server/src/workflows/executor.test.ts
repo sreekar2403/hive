@@ -651,7 +651,13 @@ describe("restart recovery", () => {
         `INSERT OR REPLACE INTO workflows (id, name, nodes, edges, project_id)
          VALUES (?, ?, ?, ?, ?)`,
       )
-      .run("w-resume", "resume", JSON.stringify(nodes), JSON.stringify(edges), null);
+      .run(
+        "w-resume",
+        "resume",
+        JSON.stringify(nodes),
+        JSON.stringify(edges),
+        null,
+      );
 
     const run = createWorkflowRun({
       workflowId: "w-resume",
@@ -695,9 +701,8 @@ describe("restart recovery", () => {
   });
 
   it("refuses to resume a run that is not waiting on an approval", async () => {
-    const { createWorkflowRun, updateWorkflowRun } = await import(
-      "../db/workflowRuns.js"
-    );
+    const { createWorkflowRun, updateWorkflowRun } =
+      await import("../db/workflowRuns.js");
     const run = createWorkflowRun({
       workflowId: "w-noop",
       projectId: null,

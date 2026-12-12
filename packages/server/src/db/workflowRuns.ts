@@ -185,16 +185,16 @@ export function recordWorkflowStep(input: {
   db.prepare(
     `INSERT INTO workflow_run_steps (id, run_id, node_id, node_type, status, output, error, started_at, finished_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
-      step.id,
-      step.run_id,
-      step.node_id,
-      step.node_type,
-      step.status,
-      step.output,
-      step.error,
-      step.started_at,
-      step.finished_at,
-    );
+    step.id,
+    step.run_id,
+    step.node_id,
+    step.node_type,
+    step.status,
+    step.output,
+    step.error,
+    step.started_at,
+    step.finished_at,
+  );
 
   return step;
 }

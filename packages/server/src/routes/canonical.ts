@@ -80,9 +80,7 @@ router.post("/tasks/:id/human-verdict", (req: Request, res: Response) => {
       .json({ error: 'Expected { state: "accepted" | "rejected" }' });
   }
   const actor =
-    typeof body.actor === "string" && body.actor.trim()
-      ? body.actor
-      : "human";
+    typeof body.actor === "string" && body.actor.trim() ? body.actor : "human";
 
   const verification = applyHumanVerdict(task.id, {
     state: body.state,

@@ -531,9 +531,13 @@ async function startUi(options) {
 
 /** Electron runs compiled JS; rebuild only when the sources are newer. */
 function buildElectronMain() {
-  const sources = ["main.ts", "preload.ts", "server.ts", "updater.ts", "errorPage.ts"].map(
-    (f) => path.join(CLIENT, "electron", f),
-  );
+  const sources = [
+    "main.ts",
+    "preload.ts",
+    "server.ts",
+    "updater.ts",
+    "errorPage.ts",
+  ].map((f) => path.join(CLIENT, "electron", f));
   const outputs = [
     "main.js",
     "preload.js",

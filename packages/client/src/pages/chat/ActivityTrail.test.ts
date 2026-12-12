@@ -11,10 +11,7 @@ import type { ActivityEvent } from "../../state/ChatContext";
  */
 
 let seq = 0;
-function ev(
-  type: ActivityEvent["type"],
-  text?: string,
-): ActivityEvent {
+function ev(type: ActivityEvent["type"], text?: string): ActivityEvent {
   return { id: `e${seq++}`, type, text, at: seq };
 }
 

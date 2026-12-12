@@ -1,6 +1,13 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { Boxes, ChevronDown, Trash2 } from "lucide-react";
-import { Badge, Button, Field, Input, Select, Textarea } from "../../components/ui";
+import {
+  Badge,
+  Button,
+  Field,
+  Input,
+  Select,
+  Textarea,
+} from "../../components/ui";
 import { cn } from "../../lib/cn";
 import { useModelCatalog } from "../../state/useModelCatalog";
 import { HARNESS_IDS, HARNESS_LABELS } from "../settings/types";
@@ -77,13 +84,18 @@ function InspectorSection({
         className="w-full flex items-center gap-1.5 px-3 py-2 bg-surface-2 hover:bg-surface-2/70 transition-colors text-left"
       >
         <ChevronDown
-          className={cn("size-3.5 text-faint transition-transform", !open && "-rotate-90")}
+          className={cn(
+            "size-3.5 text-faint transition-transform",
+            !open && "-rotate-90",
+          )}
           aria-hidden="true"
         />
         <span className="eyebrow flex-1">{title}</span>
         {badge}
       </button>
-      {open ? <div className="p-3 flex flex-col gap-3 bg-surface">{children}</div> : null}
+      {open ? (
+        <div className="p-3 flex flex-col gap-3 bg-surface">{children}</div>
+      ) : null}
     </section>
   );
 }
@@ -128,8 +140,8 @@ export function Inspector({
       <div className="p-4">
         <div className="eyebrow mb-2">Inspector</div>
         <p className="text-[13px] text-muted leading-relaxed">
-          Select a step to see its configuration, inputs and outputs, last
-          run result, and any validation issues.
+          Select a step to see its configuration, inputs and outputs, last run
+          result, and any validation issues.
         </p>
       </div>
     );
@@ -185,7 +197,10 @@ export function Inspector({
           {summary.rows.length > 0 ? (
             <dl className="rounded-md border border-line bg-surface-2/60 px-2.5 py-2 flex flex-col gap-1.5">
               {summary.rows.map((r) => (
-                <div key={r.label} className="flex items-baseline gap-2 min-w-0">
+                <div
+                  key={r.label}
+                  className="flex items-baseline gap-2 min-w-0"
+                >
                   <dt className="text-[9.5px] uppercase tracking-wide text-faint shrink-0 w-20 truncate">
                     {r.label}
                   </dt>
@@ -204,199 +219,205 @@ export function Inspector({
         </InspectorSection>
 
         <InspectorSection title="Configuration">
-        {node.type === "trigger" ? (
-          <TriggerFields data={node.data as TriggerNodeData} set={set} />
-        ) : null}
-        {node.type === "agentTask" ? (
-          <AgentTaskFields data={node.data as AgentTaskNodeData} set={set} />
-        ) : null}
-        {node.type === "gate" ? (
-          <Field
-            label="Condition"
-            hint="Evaluated after the previous step. True follows the top branch."
-          >
-            {(id) => (
-              <Input
-                id={id}
-                className="font-mono text-[12px]"
-                value={(node.data as GateNodeData).condition}
-                onChange={(e) => set({ condition: e.target.value })}
-                placeholder="result.filesChanged > 0"
-              />
-            )}
-          </Field>
-        ) : null}
-        {node.type === "parallel" ? (
-          <Field label="Branches" hint="How many copies run at once.">
-            {(id) => (
-              <Input
-                id={id}
-                type="number"
-                min={2}
-                max={8}
-                value={(node.data as ParallelNodeData).branches}
-                onChange={(e) =>
-                  set({ branches: Math.max(2, Number(e.target.value) || 2) })
-                }
-              />
-            )}
-          </Field>
-        ) : null}
-        {node.type === "join" ? (
-          <Field label="Wait for" hint="When the join lets the flow continue.">
-            {(id) => (
-              <Select
-                id={id}
-                value={(node.data as JoinNodeData).waitPolicy}
-                onChange={(e) => set({ waitPolicy: e.target.value as never })}
-              >
-                <option value="all">All branches</option>
-                <option value="any">Any branch</option>
-                <option value="first">First to finish</option>
-              </Select>
-            )}
-          </Field>
-        ) : null}
-        {node.type === "approval" ? (
-          <>
-            <Field label="Approver" hint="Who is asked to sign off.">
+          {node.type === "trigger" ? (
+            <TriggerFields data={node.data as TriggerNodeData} set={set} />
+          ) : null}
+          {node.type === "agentTask" ? (
+            <AgentTaskFields data={node.data as AgentTaskNodeData} set={set} />
+          ) : null}
+          {node.type === "gate" ? (
+            <Field
+              label="Condition"
+              hint="Evaluated after the previous step. True follows the top branch."
+            >
               {(id) => (
                 <Input
                   id={id}
-                  value={(node.data as ApprovalNodeData).approver}
-                  onChange={(e) => set({ approver: e.target.value })}
-                  placeholder="you@example.com"
+                  className="font-mono text-[12px]"
+                  value={(node.data as GateNodeData).condition}
+                  onChange={(e) => set({ condition: e.target.value })}
+                  placeholder="result.filesChanged > 0"
                 />
               )}
             </Field>
-            <Field label="What to check">
+          ) : null}
+          {node.type === "parallel" ? (
+            <Field label="Branches" hint="How many copies run at once.">
               {(id) => (
-                <Textarea
+                <Input
                   id={id}
-                  rows={3}
-                  value={(node.data as ApprovalNodeData).instructions}
-                  onChange={(e) => set({ instructions: e.target.value })}
+                  type="number"
+                  min={2}
+                  max={8}
+                  value={(node.data as ParallelNodeData).branches}
+                  onChange={(e) =>
+                    set({ branches: Math.max(2, Number(e.target.value) || 2) })
+                  }
                 />
               )}
             </Field>
-          </>
-        ) : null}
-        {node.type === "tool" ? (
-          <>
-            <Field label="Tool">
+          ) : null}
+          {node.type === "join" ? (
+            <Field
+              label="Wait for"
+              hint="When the join lets the flow continue."
+            >
               {(id) => (
                 <Select
                   id={id}
-                  value={(node.data as ToolNodeData).toolKind}
-                  onChange={(e) => set({ toolKind: e.target.value as never })}
+                  value={(node.data as JoinNodeData).waitPolicy}
+                  onChange={(e) => set({ waitPolicy: e.target.value as never })}
                 >
-                  <option value="shell">Shell command</option>
-                  <option value="git">Git</option>
-                  <option value="http">HTTP request</option>
+                  <option value="all">All branches</option>
+                  <option value="any">Any branch</option>
+                  <option value="first">First to finish</option>
                 </Select>
               )}
             </Field>
-            <Field label="Command">
+          ) : null}
+          {node.type === "approval" ? (
+            <>
+              <Field label="Approver" hint="Who is asked to sign off.">
+                {(id) => (
+                  <Input
+                    id={id}
+                    value={(node.data as ApprovalNodeData).approver}
+                    onChange={(e) => set({ approver: e.target.value })}
+                    placeholder="you@example.com"
+                  />
+                )}
+              </Field>
+              <Field label="What to check">
+                {(id) => (
+                  <Textarea
+                    id={id}
+                    rows={3}
+                    value={(node.data as ApprovalNodeData).instructions}
+                    onChange={(e) => set({ instructions: e.target.value })}
+                  />
+                )}
+              </Field>
+            </>
+          ) : null}
+          {node.type === "tool" ? (
+            <>
+              <Field label="Tool">
+                {(id) => (
+                  <Select
+                    id={id}
+                    value={(node.data as ToolNodeData).toolKind}
+                    onChange={(e) => set({ toolKind: e.target.value as never })}
+                  >
+                    <option value="shell">Shell command</option>
+                    <option value="git">Git</option>
+                    <option value="http">HTTP request</option>
+                  </Select>
+                )}
+              </Field>
+              <Field label="Command">
+                {(id) => (
+                  <Textarea
+                    id={id}
+                    rows={3}
+                    className="font-mono text-[12px]"
+                    value={(node.data as ToolNodeData).command}
+                    onChange={(e) => set({ command: e.target.value })}
+                    placeholder="npm test"
+                  />
+                )}
+              </Field>
+            </>
+          ) : null}
+          {node.type === "output" ? (
+            <Field label="Result key" hint="Where the final value is stored.">
               {(id) => (
-                <Textarea
+                <Input
                   id={id}
-                  rows={3}
                   className="font-mono text-[12px]"
-                  value={(node.data as ToolNodeData).command}
-                  onChange={(e) => set({ command: e.target.value })}
-                  placeholder="npm test"
+                  value={(node.data as OutputNodeData).resultKey}
+                  onChange={(e) => set({ resultKey: e.target.value })}
                 />
               )}
             </Field>
-          </>
-        ) : null}
-        {node.type === "output" ? (
-          <Field label="Result key" hint="Where the final value is stored.">
-            {(id) => (
-              <Input
-                id={id}
-                className="font-mono text-[12px]"
-                value={(node.data as OutputNodeData).resultKey}
-                onChange={(e) => set({ resultKey: e.target.value })}
-              />
-            )}
-          </Field>
-        ) : null}
-        {node.type === "loop" ? (
-          <LoopFields data={node.data as LoopNodeData} set={set} />
-        ) : null}
-        {node.type === "delay" ? (
-          <DelayFields data={node.data as DelayNodeData} set={set} />
-        ) : null}
-        {node.type === "subflow" ? (
-          <SubflowFields data={node.data as SubflowNodeData} set={set} />
-        ) : null}
-        {node.type === "reviewer" ? (
-          <ReviewerFields data={node.data as ReviewerNodeData} set={set} />
-        ) : null}
-        {node.type === "chatInput" ? (
-          <ChatInputFields data={node.data as ChatInputNodeData} set={set} />
-        ) : null}
-        {node.type === "chatOutput" ? (
-          <ChatOutputFields data={node.data as ChatOutputNodeData} set={set} />
-        ) : null}
-        {node.type === "promptTemplate" ? (
-          <PromptTemplateFields
-            data={node.data as PromptTemplateNodeData}
-            set={set}
-          />
-        ) : null}
-        {node.type === "llmCall" ? (
-          <LlmCallFields data={node.data as LlmCallNodeData} set={set} />
-        ) : null}
-        {node.type === "structuredOutput" ? (
-          <StructuredOutputFields
-            data={node.data as StructuredOutputNodeData}
-            set={set}
-          />
-        ) : null}
-        {node.type === "note" ? (
-          <NoteFields data={node.data as NoteNodeData} set={set} />
-        ) : null}
-        {node.type === "fileRead" ? (
-          <FileReadFields data={node.data as FileReadNodeData} set={set} />
-        ) : null}
-        {node.type === "fileWrite" ? (
-          <FileWriteFields data={node.data as FileWriteNodeData} set={set} />
-        ) : null}
-        {node.type === "transform" ? (
-          <TransformFields data={node.data as TransformNodeData} set={set} />
-        ) : null}
-        {node.type === "setVariable" ? (
-          <SetVariableFields
-            data={node.data as SetVariableNodeData}
-            set={set}
-          />
-        ) : null}
-        {node.type === "jsonParse" ? (
-          <JsonParseFields data={node.data as JsonParseNodeData} set={set} />
-        ) : null}
-        {node.type === "httpRequest" ? (
-          <HttpRequestFields
-            data={node.data as HttpRequestNodeData}
-            set={set}
-          />
-        ) : null}
-        {node.type === "webSearch" ? (
-          <WebSearchFields data={node.data as WebSearchNodeData} set={set} />
-        ) : null}
-        {node.type === "urlFetch" ? (
-          <UrlFetchFields data={node.data as UrlFetchNodeData} set={set} />
-        ) : null}
-        {node.type === "notify" ? (
-          <NotifyFields data={node.data as NotifyNodeData} set={set} />
-        ) : null}
-        {node.type === "vectorSearch" ? (
-          <VectorSearchFields
-            data={node.data as VectorSearchNodeData}
-            set={set}
-          />
-        ) : null}
+          ) : null}
+          {node.type === "loop" ? (
+            <LoopFields data={node.data as LoopNodeData} set={set} />
+          ) : null}
+          {node.type === "delay" ? (
+            <DelayFields data={node.data as DelayNodeData} set={set} />
+          ) : null}
+          {node.type === "subflow" ? (
+            <SubflowFields data={node.data as SubflowNodeData} set={set} />
+          ) : null}
+          {node.type === "reviewer" ? (
+            <ReviewerFields data={node.data as ReviewerNodeData} set={set} />
+          ) : null}
+          {node.type === "chatInput" ? (
+            <ChatInputFields data={node.data as ChatInputNodeData} set={set} />
+          ) : null}
+          {node.type === "chatOutput" ? (
+            <ChatOutputFields
+              data={node.data as ChatOutputNodeData}
+              set={set}
+            />
+          ) : null}
+          {node.type === "promptTemplate" ? (
+            <PromptTemplateFields
+              data={node.data as PromptTemplateNodeData}
+              set={set}
+            />
+          ) : null}
+          {node.type === "llmCall" ? (
+            <LlmCallFields data={node.data as LlmCallNodeData} set={set} />
+          ) : null}
+          {node.type === "structuredOutput" ? (
+            <StructuredOutputFields
+              data={node.data as StructuredOutputNodeData}
+              set={set}
+            />
+          ) : null}
+          {node.type === "note" ? (
+            <NoteFields data={node.data as NoteNodeData} set={set} />
+          ) : null}
+          {node.type === "fileRead" ? (
+            <FileReadFields data={node.data as FileReadNodeData} set={set} />
+          ) : null}
+          {node.type === "fileWrite" ? (
+            <FileWriteFields data={node.data as FileWriteNodeData} set={set} />
+          ) : null}
+          {node.type === "transform" ? (
+            <TransformFields data={node.data as TransformNodeData} set={set} />
+          ) : null}
+          {node.type === "setVariable" ? (
+            <SetVariableFields
+              data={node.data as SetVariableNodeData}
+              set={set}
+            />
+          ) : null}
+          {node.type === "jsonParse" ? (
+            <JsonParseFields data={node.data as JsonParseNodeData} set={set} />
+          ) : null}
+          {node.type === "httpRequest" ? (
+            <HttpRequestFields
+              data={node.data as HttpRequestNodeData}
+              set={set}
+            />
+          ) : null}
+          {node.type === "webSearch" ? (
+            <WebSearchFields data={node.data as WebSearchNodeData} set={set} />
+          ) : null}
+          {node.type === "urlFetch" ? (
+            <UrlFetchFields data={node.data as UrlFetchNodeData} set={set} />
+          ) : null}
+          {node.type === "notify" ? (
+            <NotifyFields data={node.data as NotifyNodeData} set={set} />
+          ) : null}
+          {node.type === "vectorSearch" ? (
+            <VectorSearchFields
+              data={node.data as VectorSearchNodeData}
+              set={set}
+            />
+          ) : null}
         </InspectorSection>
 
         <InspectorSection title="Inputs & Outputs" defaultOpen={false}>
@@ -420,8 +441,8 @@ export function Inspector({
             </div>
           ) : (
             <p className="text-[11.5px] text-faint leading-snug">
-              No template variables referenced. Steps usually pass data
-              through the previous output.
+              No template variables referenced. Steps usually pass data through
+              the previous output.
             </p>
           )}
         </InspectorSection>
@@ -451,12 +472,18 @@ export function Inspector({
             <div className="flex flex-col gap-2">
               <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[11.5px]">
                 <dt className="text-faint">Status</dt>
-                <dd className="text-ink">{runtime.stepStatus.replace(/_/g, " ")}</dd>
+                <dd className="text-ink">
+                  {runtime.stepStatus.replace(/_/g, " ")}
+                </dd>
                 <dt className="text-faint">Started</dt>
-                <dd className="text-ink">{new Date(runtime.startedAt).toLocaleString()}</dd>
+                <dd className="text-ink">
+                  {new Date(runtime.startedAt).toLocaleString()}
+                </dd>
                 <dt className="text-faint">Duration</dt>
                 <dd className="text-ink">
-                  {runtime.durationMs != null ? formatDuration(runtime.durationMs) : "—"}
+                  {runtime.durationMs != null
+                    ? formatDuration(runtime.durationMs)
+                    : "—"}
                 </dd>
               </dl>
               {runtime.errorPreview ? (
@@ -470,7 +497,9 @@ export function Inspector({
               {runtime.outputPreview ? (
                 <div>
                   <div className="eyebrow mb-1">
-                    {runtime.stepStatus === "waiting_approval" ? "Waiting on" : "Output"}
+                    {runtime.stepStatus === "waiting_approval"
+                      ? "Waiting on"
+                      : "Output"}
                   </div>
                   <pre className="font-mono text-[11px] text-ink bg-surface-2 border border-line rounded-md px-2 py-1.5 whitespace-pre-wrap break-words max-h-32 overflow-y-auto">
                     {runtime.outputPreview}
@@ -478,7 +507,9 @@ export function Inspector({
                 </div>
               ) : null}
               {!runtime.errorPreview && !runtime.outputPreview ? (
-                <p className="text-[11.5px] text-faint">No output recorded for this run yet.</p>
+                <p className="text-[11.5px] text-faint">
+                  No output recorded for this run yet.
+                </p>
               ) : null}
             </div>
           ) : (
@@ -494,7 +525,13 @@ export function Inspector({
           defaultOpen={nodeIssues.length > 0}
           badge={
             nodeIssues.length > 0 ? (
-              <Badge tone={nodeIssues.some((i) => i.severity === "error") ? "danger" : "warn"}>
+              <Badge
+                tone={
+                  nodeIssues.some((i) => i.severity === "error")
+                    ? "danger"
+                    : "warn"
+                }
+              >
                 {nodeIssues.length}
               </Badge>
             ) : undefined
@@ -507,7 +544,9 @@ export function Inspector({
                   <Badge tone={issue.severity === "error" ? "danger" : "warn"}>
                     {issue.severity}
                   </Badge>
-                  <span className="text-muted leading-snug">{issue.message}</span>
+                  <span className="text-muted leading-snug">
+                    {issue.message}
+                  </span>
                 </li>
               ))}
             </ul>

@@ -89,7 +89,10 @@ describe("humanErrorText", () => {
   it("extracts the nested message from opencode's UnknownError envelope", () => {
     const blob = {
       name: "UnknownError",
-      data: { message: "Unexpected server error. Check server logs.", ref: "err_1" },
+      data: {
+        message: "Unexpected server error. Check server logs.",
+        ref: "err_1",
+      },
     };
     expect(humanErrorText(blob)).toBe(
       "Unexpected server error. Check server logs.",

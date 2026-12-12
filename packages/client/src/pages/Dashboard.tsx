@@ -109,10 +109,7 @@ export function Dashboard() {
   const [loading, setLoading] = useState(true);
 
   const statsProjectId = isGeneralWorkspace ? null : activeProjectId;
-  const { stats } = useActivityStats(
-    statsProjectId,
-    Boolean(activeProject),
-  );
+  const { stats } = useActivityStats(statsProjectId, Boolean(activeProject));
 
   const load = useCallback(async () => {
     // Each panel degrades on its own — one missing endpoint shouldn't
@@ -151,9 +148,7 @@ export function Dashboard() {
             .slice(0, 8)
         : [],
     );
-    setCanonTasks(
-      canonRes.status === "fulfilled" ? canonRes.value.tasks : [],
-    );
+    setCanonTasks(canonRes.status === "fulfilled" ? canonRes.value.tasks : []);
     setLoading(false);
   }, [activeProjectId, isGeneralWorkspace]);
 
@@ -260,8 +255,7 @@ export function Dashboard() {
               <span className="truncate">{p.name}</span>
             </span>
             <span className="block font-mono text-[11px] text-muted truncate mt-0.5">
-              {p.branch ??
-                (p.isGitRepo ? "no branch" : "not a git repository")}
+              {p.branch ?? (p.isGitRepo ? "no branch" : "not a git repository")}
             </span>
           </button>
         ))}

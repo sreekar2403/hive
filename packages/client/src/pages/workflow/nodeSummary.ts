@@ -116,7 +116,12 @@ export function summarizeNodeData(
       break;
     }
     case "gate": {
-      row(rows, "Condition", str(data, "condition") || "No condition set", true);
+      row(
+        rows,
+        "Condition",
+        str(data, "condition") || "No condition set",
+        true,
+      );
       outputs = ["true", "false"];
       break;
     }
@@ -127,7 +132,11 @@ export function summarizeNodeData(
       break;
     }
     case "join": {
-      row(rows, "Wait policy", WAIT_LABEL[str(data, "waitPolicy")] ?? "Wait for all");
+      row(
+        rows,
+        "Wait policy",
+        WAIT_LABEL[str(data, "waitPolicy")] ?? "Wait for all",
+      );
       break;
     }
     case "approval": {
@@ -142,7 +151,12 @@ export function summarizeNodeData(
       break;
     }
     case "output": {
-      row(rows, "Result key", str(data, "resultKey") || "Workflow result", true);
+      row(
+        rows,
+        "Result key",
+        str(data, "resultKey") || "Workflow result",
+        true,
+      );
       outputs = [];
       break;
     }
@@ -288,9 +302,7 @@ const STEP_STATUS_MAP: Record<string, NodeStatus> = {
 };
 
 /** One persisted run step → the canvas runtime overlay for its node. */
-export function runtimeFromStep(
-  step: WorkflowRunStepRecord,
-): NodeRuntimeInfo {
+export function runtimeFromStep(step: WorkflowRunStepRecord): NodeRuntimeInfo {
   return {
     status: STEP_STATUS_MAP[step.status] ?? "idle",
     stepStatus: step.status,

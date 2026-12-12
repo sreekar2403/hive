@@ -17,7 +17,11 @@
       "id": "trigger-daily",
       "type": "trigger",
       "position": { "x": 0, "y": 0 },
-      "data": { "label": "Daily 09:00", "triggerKind": "cron", "cron": "0 9 * * *" }
+      "data": {
+        "label": "Daily 09:00",
+        "triggerKind": "cron",
+        "cron": "0 9 * * *"
+      }
     },
     {
       "id": "research",

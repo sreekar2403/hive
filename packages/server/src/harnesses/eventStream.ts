@@ -609,10 +609,7 @@ export class CodexParser extends NdjsonParser {
   }
 
   /** Maps one 0.146 item (command_execution / agent_message / …) to events. */
-  private itemEvent(
-    item: any,
-    phase: "running" | "completed",
-  ): HarnessEvent[] {
+  private itemEvent(item: any, phase: "running" | "completed"): HarnessEvent[] {
     if (!item || typeof item !== "object") return [];
     const callId = typeof item.id === "string" ? item.id : undefined;
     switch (item.type) {

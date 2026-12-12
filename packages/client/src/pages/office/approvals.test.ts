@@ -19,9 +19,7 @@ function mockFetch(body: unknown) {
     return Promise.resolve({
       ok: true,
       json: () =>
-        Promise.resolve(
-          path.includes("/api/workflows/approvals") ? [] : body,
-        ),
+        Promise.resolve(path.includes("/api/workflows/approvals") ? [] : body),
     });
   }) as unknown as typeof fetch;
 }
@@ -113,7 +111,10 @@ describe("ApprovalsStore", () => {
     const f = vi.fn((url: RequestInfo | URL) => {
       const path = String(url);
       if (path.includes("/api/workflows/approvals")) {
-        return Promise.resolve({ ok: true, json: () => Promise.resolve([wfGate]) });
+        return Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve([wfGate]),
+        });
       }
       if (path.includes("/api/workflows/runs/")) {
         return Promise.resolve({
@@ -133,9 +134,7 @@ describe("ApprovalsStore", () => {
     expect(store.snapshot()).toHaveLength(0);
     expect(
       f.mock.calls.some(([url]) =>
-        decodeURIComponent(String(url)).includes(
-          "/runs/run1/steps/n2/approve",
-        ),
+        decodeURIComponent(String(url)).includes("/runs/run1/steps/n2/approve"),
       ),
     ).toBe(true);
   });

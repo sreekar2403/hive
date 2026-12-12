@@ -1409,8 +1409,7 @@ ${briefing.text}`
         });
       }
     };
-    const approvalMode: ApprovalMode =
-      pipelineConfig.approvalMode ?? "manual";
+    const approvalMode: ApprovalMode = pipelineConfig.approvalMode ?? "manual";
     recordCanon("canonical task creation", () => {
       const canon = createCanonTask({
         sessionId: task.sessionId,

@@ -105,8 +105,8 @@ export function OverviewSection({
     <div className="flex flex-col gap-4">
       <p className="text-[13px] text-muted max-w-[68ch]">
         Six things decide how Hive behaves. This screen shows how each one is
-        set right now — open a card to change it. Everything most people need
-        is in the first five; the deep knobs live in their sections.
+        set right now — open a card to change it. Everything most people need is
+        in the first five; the deep knobs live in their sections.
       </p>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {cards.map((card) => (
@@ -115,7 +115,9 @@ export function OverviewSection({
             <p className="text-[13px] text-ink">{card.summary}</p>
             <p className="text-[12px] text-muted flex-1">{card.detail}</p>
             <div>
-              <Button onClick={() => onJump(card.jump)}>{card.jumpLabel} →</Button>
+              <Button onClick={() => onJump(card.jump)}>
+                {card.jumpLabel} →
+              </Button>
             </div>
           </Card>
         ))}

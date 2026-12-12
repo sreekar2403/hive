@@ -207,7 +207,8 @@ export function RunPanel({
                 </span>
               </span>
               <span>
-                Trigger <span className="text-ink capitalize">{run.trigger}</span>
+                Trigger{" "}
+                <span className="text-ink capitalize">{run.trigger}</span>
               </span>
               <span className="font-mono text-[10px] text-faint">
                 {run.id.slice(0, 8)}
@@ -530,7 +531,10 @@ function RunHistory({
                   : ""}
               </span>
             </span>
-            <span className="font-mono text-[10px] text-faint shrink-0" data-numeric>
+            <span
+              className="font-mono text-[10px] text-faint shrink-0"
+              data-numeric
+            >
               {new Date(r.started_at).toLocaleString()}
             </span>
           </button>

@@ -245,9 +245,7 @@ export function ExecutionSection({
                   disabled={!pipeline.enabled}
                   onChange={(e) =>
                     setPipeline({
-                      approvalMode: e.target.value as
-                        | "manual"
-                        | "auto-approve",
+                      approvalMode: e.target.value as "manual" | "auto-approve",
                     })
                   }
                 >
@@ -261,10 +259,11 @@ export function ExecutionSection({
           </div>
           <p className="text-[12px] text-muted mt-3 max-w-[62ch]">
             Mechanical checks the pipeline runs itself come from the project:
-            declare them in <span className="font-mono">.hive/verification.json</span>{" "}
-            ({"{ \"commands\": [\"npm run build\", \"npm run lint\"] }"}) or leave
-            the test command blank to auto-detect. Review is done by a
-            different agent than the one that wrote the change.
+            declare them in{" "}
+            <span className="font-mono">.hive/verification.json</span> (
+            {'{ "commands": ["npm run build", "npm run lint"] }'}) or leave the
+            test command blank to auto-detect. Review is done by a different
+            agent than the one that wrote the change.
           </p>
         </div>
 

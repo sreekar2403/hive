@@ -193,9 +193,7 @@ export function PermissionsPage() {
                 <CardHeader
                   eyebrow={
                     request.sessionId ??
-                    (request.kind === "workflow"
-                      ? "Workflow gate"
-                      : undefined)
+                    (request.kind === "workflow" ? "Workflow gate" : undefined)
                   }
                   title={
                     <span className="flex items-center gap-2">

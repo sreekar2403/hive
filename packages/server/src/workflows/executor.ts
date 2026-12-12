@@ -518,7 +518,8 @@ export async function resumeRun(
       new Set<string>(),
       new Set<string>(),
     );
-    if (cancelled.has(run.id)) throw new WorkflowRunError(499, "Run cancelled.");
+    if (cancelled.has(run.id))
+      throw new WorkflowRunError(499, "Run cancelled.");
     updateWorkflowRun(run.id, {
       status: "success",
       output: vars.lastOutput ?? "",
@@ -539,8 +540,7 @@ export async function resumeRun(
     });
     throw err;
   } finally {
-    if (active.get(run.workflow_id) === run.id)
-      active.delete(run.workflow_id);
+    if (active.get(run.workflow_id) === run.id) active.delete(run.workflow_id);
     cancelled.delete(run.id);
   }
 }

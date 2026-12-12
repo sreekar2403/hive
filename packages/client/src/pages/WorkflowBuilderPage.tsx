@@ -62,10 +62,7 @@ import { nodeTypes } from "./workflow/nodes";
 import { nodeDef } from "./workflow/nodeDefs";
 import { autoLayout, needsRelayout } from "./workflow/autoLayout";
 import { validateWorkflow } from "./workflow/validate";
-import {
-  runtimeByNode,
-  withRunOverlay,
-} from "./workflow/nodeSummary";
+import { runtimeByNode, withRunOverlay } from "./workflow/nodeSummary";
 import type { NodeRuntimeInfo } from "./workflow/types";
 import { useHistory } from "./workflow/useHistory";
 import {
@@ -119,9 +116,9 @@ function WorkflowCanvas() {
   );
   // Last-run overlay for the canvas cards, keyed by node id. Display-only:
   // it lives outside the graph state and never reaches the save path.
-  const [runRuntime, setRunRuntime] = useState<
-    Record<string, NodeRuntimeInfo>
-  >({});
+  const [runRuntime, setRunRuntime] = useState<Record<string, NodeRuntimeInfo>>(
+    {},
+  );
   const flowWrapRef = useRef<HTMLDivElement | null>(null);
 
   const history = useHistory<HiveNode, HiveEdge>();
@@ -134,9 +131,10 @@ function WorkflowCanvas() {
   // the params are stripped from the URL immediately, so later effects
   // read this ref instead of racing the URL cleanup.
   const [searchParams, setSearchParams] = useSearchParams();
-  const linkedRef = useRef<{ workflow: string | null; run: string | null } | null>(
-    null,
-  );
+  const linkedRef = useRef<{
+    workflow: string | null;
+    run: string | null;
+  } | null>(null);
   if (linkedRef.current === null) {
     const wf = searchParams.get("workflow");
     const run = searchParams.get("run");
@@ -185,7 +183,9 @@ function WorkflowCanvas() {
         setCurrentId((prev) =>
           prev && merged.some((w) => w.id === prev)
             ? prev
-            : (merged.find((w) => w.id === linked)?.id ?? merged[0]?.id ?? null),
+            : (merged.find((w) => w.id === linked)?.id ??
+              merged[0]?.id ??
+              null),
         );
       })
       .catch(() => !cancelled && setWorkflows([]))
@@ -205,7 +205,9 @@ function WorkflowCanvas() {
     const saved = current.nodes ?? [];
     // Graphs saved at the old card width overlap now; re-lay them out once
     // on load (the tidy-layout gaps match the new cards).
-    setNodes(needsRelayout(saved) ? autoLayout(saved, current.edges ?? []) : saved);
+    setNodes(
+      needsRelayout(saved) ? autoLayout(saved, current.edges ?? []) : saved,
+    );
     setEdges(current.edges ?? []);
     setSelectedId(null);
     history.reset();
@@ -250,7 +252,9 @@ function WorkflowCanvas() {
             ["waiting_approval", "running", "queued"].includes(r.status),
           ) ?? runs[0];
         if (!pick || cancelled) return;
-        const full = pick.steps ? pick : await getRun(pick.id).catch(() => pick);
+        const full = pick.steps
+          ? pick
+          : await getRun(pick.id).catch(() => pick);
         if (!cancelled && full.steps) setRunRuntime(runtimeByNode(full.steps));
       })
       .catch(() => {});
@@ -904,12 +908,14 @@ function WorkflowCanvas() {
             )}
           >
             <div className="flex items-center gap-1 px-3 py-2 border-b border-line shrink-0">
-              {(
-                [
-                  { id: "inspector" as const, label: "Inspector", Icon: SlidersHorizontal },
-                  { id: "run" as const, label: "Run", Icon: ListChecks },
-                ]
-              ).map(({ id, label, Icon }) => {
+              {[
+                {
+                  id: "inspector" as const,
+                  label: "Inspector",
+                  Icon: SlidersHorizontal,
+                },
+                { id: "run" as const, label: "Run", Icon: ListChecks },
+              ].map(({ id, label, Icon }) => {
                 const active = id === "run" ? runOpen : !runOpen;
                 return (
                   <button
@@ -927,13 +933,18 @@ function WorkflowCanvas() {
                     <Icon className="size-3.5" aria-hidden="true" />
                     {label}
                     {id === "run" && runActive ? (
-                      <span className="size-1.5 rounded-full bg-accent" aria-label="Run live" />
+                      <span
+                        className="size-1.5 rounded-full bg-accent"
+                        aria-label="Run live"
+                      />
                     ) : null}
                   </button>
                 );
               })}
               <span className="ml-auto text-[11px] text-faint truncate hidden xl:inline">
-                {runOpen ? "Steps, output & approvals" : "Configure selected step"}
+                {runOpen
+                  ? "Steps, output & approvals"
+                  : "Configure selected step"}
               </span>
             </div>
             <div className="flex-1 min-h-0 overflow-hidden">

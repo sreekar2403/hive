@@ -128,7 +128,9 @@ export function NodeShell({
           <Badge
             tone={STATUS_TONE[effectiveStatus]}
             className={
-              effectiveStatus === "running" ? "motion-safe:animate-pulse" : undefined
+              effectiveStatus === "running"
+                ? "motion-safe:animate-pulse"
+                : undefined
             }
           >
             {STATUS_LABEL[effectiveStatus]}

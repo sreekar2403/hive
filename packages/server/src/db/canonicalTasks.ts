@@ -56,10 +56,7 @@ export type CanonRole =
  * destructive commands, credential use — is always manual in every mode.
  */
 export type GateKind =
-  | "plan"
-  | "subtask-transition"
-  | "diff-acceptance"
-  | "external";
+  "plan" | "subtask-transition" | "diff-acceptance" | "external";
 
 export const TASK_TRANSITIONS: Record<CanonTaskStatus, CanonTaskStatus[]> = {
   created: ["planning", "cancelled", "failed"],
@@ -166,8 +163,7 @@ export function validatePlan(subtasks: PlanSubtaskInput[]): PlanValidation {
     if (byKey.has(s.key)) errors.push(`Duplicate subtask key "${s.key}".`);
     byKey.set(s.key, s);
     for (const dep of s.dependsOn ?? []) {
-      if (dep === s.key)
-        errors.push(`Subtask "${s.key}" depends on itself.`);
+      if (dep === s.key) errors.push(`Subtask "${s.key}" depends on itself.`);
       else if (!byKey.has(dep) && !subtasks.some((o) => o.key === dep))
         errors.push(`Subtask "${s.key}" depends on unknown subtask "${dep}".`);
     }
@@ -439,8 +435,7 @@ function rowToTask(row: Record<string, unknown>): CanonTask {
     plan_version: Number(row.plan_version),
     created_at: Number(row.created_at),
     updated_at: Number(row.updated_at),
-    completed_at:
-      row.completed_at == null ? null : Number(row.completed_at),
+    completed_at: row.completed_at == null ? null : Number(row.completed_at),
   };
 }
 
@@ -630,9 +625,7 @@ export function saveCanonPlan(
   }
   const version = task.plan_version + 1;
   const replace = database.transaction(() => {
-    database
-      .prepare(`DELETE FROM canon_runs WHERE task_id = ?`)
-      .run(taskId);
+    database.prepare(`DELETE FROM canon_runs WHERE task_id = ?`).run(taskId);
     database
       .prepare(`DELETE FROM canon_subtasks WHERE task_id = ?`)
       .run(taskId);
@@ -669,9 +662,7 @@ export function saveCanonPlan(
 export function listCanonSubtasks(taskId: string): CanonSubtask[] {
   ensureCanonicalTables();
   const rows = database
-    .prepare(
-      `SELECT * FROM canon_subtasks WHERE task_id = ? ORDER BY ord`,
-    )
+    .prepare(`SELECT * FROM canon_subtasks WHERE task_id = ? ORDER BY ord`)
     .all(taskId) as Array<Record<string, unknown>>;
   return rows.map(rowToSubtask);
 }
@@ -826,10 +817,7 @@ export function appendCanonEvent(
   return Number(result.lastInsertRowid);
 }
 
-export function listCanonEvents(
-  taskId: string,
-  afterId = 0,
-): CanonEvent[] {
+export function listCanonEvents(taskId: string, afterId = 0): CanonEvent[] {
   ensureCanonicalTables();
   const rows = database
     .prepare(
@@ -994,9 +982,7 @@ export function applyHumanVerdict(
 export function listCanonApprovals(taskId: string): CanonApproval[] {
   ensureCanonicalTables();
   const rows = database
-    .prepare(
-      `SELECT * FROM canon_approvals WHERE task_id = ? ORDER BY rowid`,
-    )
+    .prepare(`SELECT * FROM canon_approvals WHERE task_id = ? ORDER BY rowid`)
     .all(taskId) as Array<Record<string, unknown>>;
   return rows.map((r) => ({
     id: String(r.id),

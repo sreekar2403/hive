@@ -12,11 +12,7 @@ export const PALETTE_DRAG_MIME = "application/hive-node";
  * types grouped in collapsible categories with counts. Drag onto the
  * canvas or use the + button to add at the centre of the viewport.
  */
-export function Palette({
-  onAdd,
-}: {
-  onAdd?: (kind: HiveNodeKind) => void;
-}) {
+export function Palette({ onAdd }: { onAdd?: (kind: HiveNodeKind) => void }) {
   const [search, setSearch] = useState("");
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
 
@@ -29,8 +25,14 @@ export function Palette({
       d.category.toLowerCase().includes(q) ||
       d.kind.toLowerCase().includes(q);
     return NODE_CATEGORIES.map((category) => {
-      const defs = NODE_DEFS.filter((d) => d.category === category && matches(d));
-      return { category, defs, total: NODE_DEFS.filter((d) => d.category === category).length };
+      const defs = NODE_DEFS.filter(
+        (d) => d.category === category && matches(d),
+      );
+      return {
+        category,
+        defs,
+        total: NODE_DEFS.filter((d) => d.category === category).length,
+      };
     }).filter((g) => g.defs.length > 0);
   }, [search]);
 
