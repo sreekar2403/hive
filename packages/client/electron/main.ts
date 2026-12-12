@@ -39,6 +39,12 @@ const isInstalledApp = app.isPackaged;
 // and a pinned shortcut shows the default Electron icon rather than ours.
 const APP_ID = "com.hive.desktop";
 
+// The staged package name is the scoped "@hive/client", which would put
+// userData under %APPDATA%\@hive\client. The data directory is user-visible
+// state (their chats, workflows, DB), so name the app plainly: %APPDATA%\Hive.
+// Must run before app.getPath("userData") is ever called (in whenReady below).
+app.setName("Hive");
+
 const ICON_FILE = process.platform === "win32" ? "icon.ico" : "icon.png";
 
 function createWindow() {
