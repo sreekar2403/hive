@@ -628,7 +628,8 @@ function recordChatOutcome(
     ensureSession(run.session_id, run.project_id);
     appendMessage(run.session_id, {
       role: "assistant",
-      content: content || (status === "failed" ? "The workflow run failed." : ""),
+      content:
+        content || (status === "failed" ? "The workflow run failed." : ""),
       taskId: runId,
       status,
     });
@@ -739,8 +740,7 @@ function emit(
     // Lets the Chat window attribute a chat-launched run's progress to
     // the conversation that started it (runs carry session_id in the DB;
     // the in-memory run handle here is the narrow beginRun shape).
-    sessionId:
-      (run as { session_id?: string | null }).session_id ?? undefined,
+    sessionId: (run as { session_id?: string | null }).session_id ?? undefined,
   };
   if (step) {
     event.stepId = step.id;
@@ -1242,7 +1242,10 @@ async function executeNode(
       // changed, under which harness/model. The run UI renders these as
       // artifact chips instead of making the user re-derive them from
       // the agent's summary text.
-      if (artifactsOut && (result.filesChanged?.length || node.type === "agentTask")) {
+      if (
+        artifactsOut &&
+        (result.filesChanged?.length || node.type === "agentTask")
+      ) {
         artifactsOut.artifacts = JSON.stringify({
           filesChanged: result.filesChanged ?? [],
           harness: str(node.data, "harness") || undefined,

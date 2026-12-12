@@ -66,37 +66,53 @@ export interface WorkflowAgentManifest {
   outputMode: "answer" | "context";
 }
 
-const AGENT_INPUT_TYPES = new Set(["text", "textarea", "number", "boolean", "select"]);
+const AGENT_INPUT_TYPES = new Set([
+  "text",
+  "textarea",
+  "number",
+  "boolean",
+  "select",
+]);
 
-export function parseAgentManifest(raw: unknown):
-  | { manifest: WorkflowAgentManifest }
-  | { error: string } {
+export function parseAgentManifest(
+  raw: unknown,
+): { manifest: WorkflowAgentManifest } | { error: string } {
   const body = (raw ?? {}) as { inputs?: unknown; outputMode?: unknown };
   const outputMode = body.outputMode === "context" ? "context" : "answer";
   const rawInputs = Array.isArray(body.inputs) ? body.inputs : [];
-  if (rawInputs.length > 8) return { error: "An agent may declare at most 8 inputs." };
+  if (rawInputs.length > 8)
+    return { error: "An agent may declare at most 8 inputs." };
   const inputs: WorkflowAgentInput[] = [];
   const seen = new Set<string>();
   for (const entry of rawInputs) {
     const rec = (entry ?? {}) as Record<string, unknown>;
     const name = typeof rec.name === "string" ? rec.name.trim() : "";
     if (!/^[A-Za-z][\w-]*$/.test(name)) {
-      return { error: `Invalid input name "${name}" — use letters, digits, "-" or "_".` };
+      return {
+        error: `Invalid input name "${name}" — use letters, digits, "-" or "_".`,
+      };
     }
     if (seen.has(name)) return { error: `Duplicate input name "${name}".` };
     seen.add(name);
-    const type = (typeof rec.type === "string" && AGENT_INPUT_TYPES.has(rec.type)
-      ? rec.type
-      : "text") as WorkflowAgentInput["type"];
+    const type = (
+      typeof rec.type === "string" && AGENT_INPUT_TYPES.has(rec.type)
+        ? rec.type
+        : "text"
+    ) as WorkflowAgentInput["type"];
     const options = Array.isArray(rec.options)
-      ? rec.options.filter((o): o is string => typeof o === "string").slice(0, 20)
+      ? rec.options
+          .filter((o): o is string => typeof o === "string")
+          .slice(0, 20)
       : undefined;
-    if (type === "select" && !(options?.length)) {
+    if (type === "select" && !options?.length) {
       return { error: `Select input "${name}" needs at least one option.` };
     }
     inputs.push({
       name,
-      label: typeof rec.label === "string" && rec.label.trim() ? rec.label.trim() : name,
+      label:
+        typeof rec.label === "string" && rec.label.trim()
+          ? rec.label.trim()
+          : name,
       type,
       ...(rec.required === true ? { required: true } : {}),
       ...(typeof rec.default === "string" ? { default: rec.default } : {}),
@@ -104,7 +120,12 @@ export function parseAgentManifest(raw: unknown):
     });
   }
   if (inputs.length === 0) {
-    inputs.push({ name: "request", label: "Request", type: "textarea", required: true });
+    inputs.push({
+      name: "request",
+      label: "Request",
+      type: "textarea",
+      required: true,
+    });
   }
   return { manifest: { inputs, outputMode } };
 }
@@ -113,7 +134,9 @@ function parseStoredManifest(raw: unknown): WorkflowAgentManifest {
   try {
     const parsed = typeof raw === "string" && raw ? JSON.parse(raw) : {};
     const checked = parseAgentManifest(parsed);
-    return "manifest" in checked ? checked.manifest : { inputs: [], outputMode: "answer" };
+    return "manifest" in checked
+      ? checked.manifest
+      : { inputs: [], outputMode: "answer" };
   } catch {
     return { inputs: [], outputMode: "answer" };
   }
@@ -142,17 +165,14 @@ router.post("/:id/run", (req: Request, res: Response) => {
       ? req.body.sessionId
       : null;
   try {
-    let graph:
-      | { nodes: never[]; edges: never[] }
-      | undefined;
+    let graph: { nodes: never[]; edges: never[] } | undefined;
     if (sessionId && workflow.tool_enabled && workflow.published_version) {
       const snap = db
         .prepare(
           "SELECT nodes, edges FROM workflow_versions WHERE workflow_id = ? AND version = ?",
         )
         .get(req.params.id, workflow.published_version) as
-        | { nodes: string; edges: string }
-        | undefined;
+        { nodes: string; edges: string } | undefined;
       if (snap) {
         graph = {
           nodes: JSON.parse(snap.nodes || "[]"),
@@ -211,7 +231,15 @@ router.post("/:id/publish", (req: Request, res: Response) => {
   const manifestJson = JSON.stringify(checked.manifest);
   db.prepare(
     "INSERT INTO workflow_versions (id, workflow_id, version, nodes, edges, manifest, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-  ).run(randomUUID(), req.params.id, version, row.nodes, row.edges, manifestJson, Date.now());
+  ).run(
+    randomUUID(),
+    req.params.id,
+    version,
+    row.nodes,
+    row.edges,
+    manifestJson,
+    Date.now(),
+  );
   db.prepare(
     "UPDATE workflows SET tool_enabled = 1, description = ?, manifest = ?, published_version = ?, updated_at = ? WHERE id = ?",
   ).run(description, manifestJson, version, Date.now(), req.params.id);
@@ -232,7 +260,9 @@ router.post("/:id/unpublish", (req: Request, res: Response) => {
     .prepare("SELECT id FROM workflows WHERE id = ?")
     .get(req.params.id) as { id: string } | undefined;
   if (!workflow) return res.status(404).json({ error: "Workflow not found." });
-  db.prepare("UPDATE workflows SET tool_enabled = 0 WHERE id = ?").run(req.params.id);
+  db.prepare("UPDATE workflows SET tool_enabled = 0 WHERE id = ?").run(
+    req.params.id,
+  );
   res.json({ ok: true });
 });
 
@@ -243,7 +273,11 @@ router.get("/:id/versions", (req: Request, res: Response) => {
     .prepare(
       "SELECT id, version, created_at FROM workflow_versions WHERE workflow_id = ? ORDER BY version DESC",
     )
-    .all(req.params.id) as Array<{ id: string; version: number; created_at: number }>;
+    .all(req.params.id) as Array<{
+    id: string;
+    version: number;
+    created_at: number;
+  }>;
   res.json({ versions });
 });
 
@@ -489,7 +523,8 @@ router.put("/:id", (req: Request, res: Response) => {
     !req.body?.allowEmpty
   ) {
     try {
-      const existingCount = (JSON.parse(existing.nodes || "[]") as unknown[]).length;
+      const existingCount = (JSON.parse(existing.nodes || "[]") as unknown[])
+        .length;
       if (existingCount > 0) {
         return res.status(400).json({
           error:

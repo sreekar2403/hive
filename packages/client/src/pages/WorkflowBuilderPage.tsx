@@ -237,7 +237,9 @@ function WorkflowCanvas() {
             ? targetId
             : prev && merged.some((w) => w.id === prev)
               ? prev
-              : (merged.find((w) => w.id === linked)?.id ?? merged[0]?.id ?? null),
+              : (merged.find((w) => w.id === linked)?.id ??
+                merged[0]?.id ??
+                null),
         );
       })
       .catch(() => !cancelled && setWorkflows([]))
@@ -757,7 +759,10 @@ function WorkflowCanvas() {
               aria-label="Toggle node palette"
               title="Add a step"
               aria-pressed={paletteOpen}
-              className={cn("h-9 w-9", paletteOpen && "bg-accent-soft text-accent")}
+              className={cn(
+                "h-9 w-9",
+                paletteOpen && "bg-accent-soft text-accent",
+              )}
             >
               <Plus className="size-4" />
             </IconButton>
@@ -809,7 +814,10 @@ function WorkflowCanvas() {
                   </Badge>
                 </button>
               ) : null}
-              <span className="w-px h-5 bg-line mx-0.5 shrink-0" aria-hidden="true" />
+              <span
+                className="w-px h-5 bg-line mx-0.5 shrink-0"
+                aria-hidden="true"
+              />
               <Button
                 size="sm"
                 onClick={() => void handleRunsClick()}
@@ -818,14 +826,24 @@ function WorkflowCanvas() {
                 <ListChecks className="size-3.5" />
                 Runs
                 {runActive ? (
-                  <span className="size-1.5 rounded-full bg-accent shrink-0" aria-label="Run live" />
+                  <span
+                    className="size-1.5 rounded-full bg-accent shrink-0"
+                    aria-label="Run live"
+                  />
                 ) : null}
               </Button>
-              <Button size="sm" onClick={() => setScheduling(true)} aria-label="Schedule workflow">
+              <Button
+                size="sm"
+                onClick={() => setScheduling(true)}
+                aria-label="Schedule workflow"
+              >
                 <CalendarClock className="size-3.5" />
                 {boundSchedule ? "Scheduled" : "Schedule"}
                 {boundSchedule ? (
-                  <span className="size-1.5 rounded-full bg-ok shrink-0" aria-hidden="true" />
+                  <span
+                    className="size-1.5 rounded-full bg-ok shrink-0"
+                    aria-hidden="true"
+                  />
                 ) : null}
               </Button>
               <Button

@@ -286,7 +286,10 @@ export function ChatPage() {
     // its run streams back as a workflow card in the conversation.
     if (pendingAgent) {
       if (!pendingAgentValid) return;
-      const composed = composeAgentInput(pendingAgent.agent, pendingAgent.values);
+      const composed = composeAgentInput(
+        pendingAgent.agent,
+        pendingAgent.values,
+      );
       const displayText =
         composed.trim() || input.trim() || pendingAgent.agent.name;
       const call = {
@@ -557,7 +560,9 @@ export function ChatPage() {
                   <span className="text-[13px] font-medium text-ink truncate">
                     {pendingAgent.agent.name}
                   </span>
-                  <Badge tone="ok">agent v{pendingAgent.agent.publishedVersion ?? 1}</Badge>
+                  <Badge tone="ok">
+                    agent v{pendingAgent.agent.publishedVersion ?? 1}
+                  </Badge>
                   <span className="ml-auto">
                     <IconButton
                       size="sm"
@@ -577,7 +582,11 @@ export function ChatPage() {
                 ) : null}
                 <div className="grid sm:grid-cols-2 gap-2">
                   {pendingAgent.agent.manifest.inputs.map((inp) => (
-                    <Field key={inp.name} label={inp.label} required={inp.required}>
+                    <Field
+                      key={inp.name}
+                      label={inp.label}
+                      required={inp.required}
+                    >
                       {(id) => {
                         const value = pendingAgent.values[inp.name] ?? "";
                         const setVal = (v: string) =>
@@ -604,7 +613,9 @@ export function ChatPage() {
                                 id={id}
                                 type="checkbox"
                                 checked={value === "true"}
-                                onChange={(e) => setVal(e.target.checked ? "true" : "false")}
+                                onChange={(e) =>
+                                  setVal(e.target.checked ? "true" : "false")
+                                }
                                 disabled={sending}
                               />
                               {value === "true" ? "Yes" : "No"}
@@ -761,7 +772,10 @@ export function ChatPage() {
                 aria-label="Run a workflow agent"
                 title="Run a workflow agent"
                 aria-pressed={agentsOpen || Boolean(pendingAgent)}
-                className={cn("h-9 w-9 shrink-0", pendingAgent && "bg-accent-soft text-accent")}
+                className={cn(
+                  "h-9 w-9 shrink-0",
+                  pendingAgent && "bg-accent-soft text-accent",
+                )}
               >
                 <Bot className="size-4" />
               </IconButton>
@@ -838,11 +852,7 @@ export function ChatPage() {
                 ) : (
                   <Send className="size-4" />
                 )}
-                {sending
-                  ? "Working…"
-                  : pendingAgent
-                    ? "Run agent"
-                    : "Send"}
+                {sending ? "Working…" : pendingAgent ? "Run agent" : "Send"}
               </Button>
             </div>
             <div className="flex items-center gap-2">
@@ -959,9 +969,7 @@ function Message({
               Open run
             </a>
           ) : null}
-          {!message.status ? (
-            <StatusDot tone="accent" pulse />
-          ) : null}
+          {!message.status ? <StatusDot tone="accent" pulse /> : null}
         </div>
         <div
           className={cn(

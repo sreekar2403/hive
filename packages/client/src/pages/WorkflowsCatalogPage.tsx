@@ -33,7 +33,13 @@ interface FlowStats {
   lastAt: number | null;
 }
 
-export function MiniGraph({ nodes, edges }: { nodes: HiveNode[]; edges: HiveEdge[] }) {
+export function MiniGraph({
+  nodes,
+  edges,
+}: {
+  nodes: HiveNode[];
+  edges: HiveEdge[];
+}) {
   if (nodes.length === 0) {
     return (
       <div className="h-20 flex items-center justify-center text-[11px] text-faint">
@@ -86,7 +92,12 @@ export function MiniGraph({ nodes, edges }: { nodes: HiveNode[]; edges: HiveEdge
             stroke="var(--hive-border-strong)"
             strokeWidth={4}
           />
-          <circle cx={n.position.x + 26} cy={n.position.y + 24} r={9} fill="var(--hive-accent)" />
+          <circle
+            cx={n.position.x + 26}
+            cy={n.position.y + 24}
+            r={9}
+            fill="var(--hive-accent)"
+          />
           <text
             x={n.position.x + 46}
             y={n.position.y + 30}
@@ -112,18 +123,26 @@ function node(
   return { id, type, position: { x, y }, data } as HiveNode;
 }
 
-const TEMPLATES: Array<{ name: string; blurb: string; build: () => { nodes: HiveNode[]; edges: HiveEdge[] } }> = [
+const TEMPLATES: Array<{
+  name: string;
+  blurb: string;
+  build: () => { nodes: HiveNode[]; edges: HiveEdge[] };
+}> = [
   {
     name: "Bug-fix pipeline",
     blurb: "Agent fixes, reviewer checks, human approves",
     build: () => ({
       nodes: [
-        node("n1", "trigger", 0, 0, { label: "Manual run", triggerKind: "manual" }),
+        node("n1", "trigger", 0, 0, {
+          label: "Manual run",
+          triggerKind: "manual",
+        }),
         node("n2", "agentTask", 380, 0, {
           label: "Fix it",
           harness: "opencode",
           model: "",
-          prompt: "Fix the issue described in {{input}}. Run the project tests and summarize.",
+          prompt:
+            "Fix the issue described in {{input}}. Run the project tests and summarize.",
           retries: 2,
           timeoutSec: 600,
         }),
@@ -131,7 +150,8 @@ const TEMPLATES: Array<{ name: string; blurb: string; build: () => { nodes: Hive
           label: "Review",
           harness: "claude-code",
           model: "",
-          rubric: "Correctness of the fix; tests actually run; no unrelated files touched.",
+          rubric:
+            "Correctness of the fix; tests actually run; no unrelated files touched.",
         }),
         node("n4", "approval", 1140, 0, {
           label: "Approve",
@@ -153,13 +173,21 @@ const TEMPLATES: Array<{ name: string; blurb: string; build: () => { nodes: Hive
     blurb: "Search the web, brief it, approve, save",
     build: () => ({
       nodes: [
-        node("n1", "trigger", 0, 0, { label: "Manual run", triggerKind: "manual" }),
-        node("n2", "webSearch", 380, 0, { label: "Search", query: "{{input}}", maxResults: 5 }),
+        node("n1", "trigger", 0, 0, {
+          label: "Manual run",
+          triggerKind: "manual",
+        }),
+        node("n2", "webSearch", 380, 0, {
+          label: "Search",
+          query: "{{input}}",
+          maxResults: 5,
+        }),
         node("n3", "llmCall", 760, 0, {
           label: "Brief",
           harness: "opencode",
           model: "",
-          prompt: "Write a ranked digest of these results with links:\n\n{{n2}}",
+          prompt:
+            "Write a ranked digest of these results with links:\n\n{{n2}}",
         }),
         node("n4", "approval", 1140, 0, {
           label: "Approve",
@@ -213,7 +241,10 @@ export function WorkflowsCatalogPage() {
               },
             ] as const;
           } catch {
-            return [w.id, { runs: 0, successes: 0, lastStatus: null, lastAt: null }] as const;
+            return [
+              w.id,
+              { runs: 0, successes: 0, lastStatus: null, lastAt: null },
+            ] as const;
           }
         }),
       );
@@ -231,7 +262,9 @@ export function WorkflowsCatalogPage() {
   }, [load]);
 
   function projectIdOf(w: WorkflowRecord): string | null {
-    return w.projectId ?? (w as { project_id?: string | null }).project_id ?? null;
+    return (
+      w.projectId ?? (w as { project_id?: string | null }).project_id ?? null
+    );
   }
 
   function projectNameOf(w: WorkflowRecord): string {
@@ -254,7 +287,12 @@ export function WorkflowsCatalogPage() {
 
   const filterChips: Array<{ id: typeof filter; label: string }> = [
     { id: "all", label: `All workflows (${workflows.length})` },
-    { id: "current", label: activeProject ? `This project · ${activeProject.name}` : "This project" },
+    {
+      id: "current",
+      label: activeProject
+        ? `This project · ${activeProject.name}`
+        : "This project",
+    },
     { id: "none", label: "No project" },
   ];
 
@@ -382,9 +420,12 @@ export function WorkflowsCatalogPage() {
                 >
                   <div className="px-4 pt-3 pb-1 flex items-start gap-2">
                     <div className="min-w-0 flex-1">
-                      <div className="text-[15px] font-semibold text-ink truncate">{w.name}</div>
+                      <div className="text-[15px] font-semibold text-ink truncate">
+                        {w.name}
+                      </div>
                       <div className="text-[11px] text-faint mt-0.5">
-                        {w.nodes.length} steps · {projectNameOf(w)} · updated {formatRelativeTime(w.updated_at)}
+                        {w.nodes.length} steps · {projectNameOf(w)} · updated{" "}
+                        {formatRelativeTime(w.updated_at)}
                       </div>
                     </div>
                     {w.tool_enabled ? (
@@ -406,20 +447,37 @@ export function WorkflowsCatalogPage() {
                           tone={
                             s.lastStatus === "success"
                               ? "ok"
-                              : s.lastStatus === "failed" || s.lastStatus === "cancelled"
+                              : s.lastStatus === "failed" ||
+                                  s.lastStatus === "cancelled"
                                 ? "danger"
                                 : "accent"
                           }
-                          pulse={["running", "waiting_approval", "queued"].includes(s.lastStatus)}
+                          pulse={[
+                            "running",
+                            "waiting_approval",
+                            "queued",
+                          ].includes(s.lastStatus)}
                         />
-                        <span className="capitalize">{s.lastStatus.replace("_", " ")}</span>
-                        {s.lastAt ? <span>· {formatRelativeTime(s.lastAt)}</span> : null}
+                        <span className="capitalize">
+                          {s.lastStatus.replace("_", " ")}
+                        </span>
+                        {s.lastAt ? (
+                          <span>· {formatRelativeTime(s.lastAt)}</span>
+                        ) : null}
                       </>
                     ) : (
                       <span className="text-faint">Never run</span>
                     )}
                     {rate !== null ? (
-                      <span className={cn(rate >= 80 ? "text-ok" : rate >= 50 ? "text-warn" : "text-danger")}>
+                      <span
+                        className={cn(
+                          rate >= 80
+                            ? "text-ok"
+                            : rate >= 50
+                              ? "text-warn"
+                              : "text-danger",
+                        )}
+                      >
                         {rate}% success · {s?.runs} runs
                       </span>
                     ) : null}
@@ -442,7 +500,11 @@ export function WorkflowsCatalogPage() {
         footer={
           <>
             <Button onClick={() => setCreating(false)}>Cancel</Button>
-            <Button variant="primary" onClick={() => void handleCreate()} disabled={!newName.trim()}>
+            <Button
+              variant="primary"
+              onClick={() => void handleCreate()}
+              disabled={!newName.trim()}
+            >
               Create workflow
             </Button>
           </>

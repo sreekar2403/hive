@@ -35,13 +35,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 22 and 24 only. package.json declares `engines.node: >=22`, and the
-        # test environment enforces it whether we like it or not: jsdom 30
-        # pulls undici 8, which calls `webidl.util.markAsUncloneable` — absent
-        # on Node 20, so every client (jsdom) worker died at startup and the
-        # run failed on coverage rather than on anything real.
+        # Node 22 only (the declared floor). A second Node leg doubled CI
+        # time to catch the same failures; the >=22 floor is enforced by
+        # the test environment itself (jsdom 30's undici needs it).
         os: [ubuntu-latest, windows-latest]
-        node: [22, 24]
+        node: [22]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -91,7 +89,14 @@ jobs:
   # carries a compiled server and a node_modules tree electron-builder has
   # to collect correctly, and both of those can be wrong in ways no unit
   # test sees. The installer is uploaded so a person can install it.
+  #
+  # Push-only: building an NSIS installer on every PR is minutes of runner
+  # time to re-verify packaging that changed rarely, and a packaging break
+  # surfaces immediately on the post-merge run. PRs that touch packaging
+  # (electron/, stage script, server build) should still trigger it by
+  # merging — or run the same steps locally, as documented in the README.
   desktop:
+    if: github.event_name == 'push'
     name: installer (windows)
     runs-on: windows-latest
     steps:

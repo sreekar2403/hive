@@ -340,7 +340,10 @@ export function RunPanel({
                     s.finished_at && s.started_at
                       ? s.finished_at - s.started_at
                       : 0;
-                  const pct = maxStepDuration > 0 ? Math.round((dur / maxStepDuration) * 100) : 0;
+                  const pct =
+                    maxStepDuration > 0
+                      ? Math.round((dur / maxStepDuration) * 100)
+                      : 0;
                   return (
                     <li key={s.id}>
                       <button
@@ -368,7 +371,9 @@ export function RunPanel({
                             <span
                               className={cn(
                                 "block h-full rounded-full",
-                                s.status === "failed" ? "bg-danger" : "bg-accent",
+                                s.status === "failed"
+                                  ? "bg-danger"
+                                  : "bg-accent",
                               )}
                               style={{ width: `${Math.max(pct, 4)}%` }}
                             />

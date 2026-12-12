@@ -121,26 +121,33 @@ export function Dashboard() {
       : activeProjectId
         ? `/api/canonical/tasks?projectId=${encodeURIComponent(activeProjectId)}&limit=20`
         : null;
-    const [agentsRes, gitRes, harnessRes, tasksRes, canonRes, brainRes, apprRes] =
-      await Promise.allSettled([
-        API.get<{ agents: AgentSnapshot[] }>("/api/agents"),
-        activeProjectId
-          ? API.get<GitStatus>(`/api/git/status?projectId=${activeProjectId}`)
-          : Promise.reject(new Error("no project")),
-        API.get<{ harnesses: HarnessProbe[] }>("/api/settings/harnesses"),
-        activeProjectId
-          ? API.get<{ tasks: KanbanTask[]; total: number }>(
-              `/api/tasks?projectId=${encodeURIComponent(activeProjectId)}&limit=20`,
-            )
-          : Promise.reject(new Error("no project")),
-        canonPath
-          ? API.get<{ tasks: CanonTaskItem[] }>(canonPath)
-          : Promise.reject(new Error("no project")),
-        API.get<{ pendingSuggestions: number }>(
-          `/api/brain${activeProjectId ? `?projectId=${encodeURIComponent(activeProjectId)}` : ""}`,
-        ),
-        API.get<unknown[]>("/api/workflows/approvals"),
-      ]);
+    const [
+      agentsRes,
+      gitRes,
+      harnessRes,
+      tasksRes,
+      canonRes,
+      brainRes,
+      apprRes,
+    ] = await Promise.allSettled([
+      API.get<{ agents: AgentSnapshot[] }>("/api/agents"),
+      activeProjectId
+        ? API.get<GitStatus>(`/api/git/status?projectId=${activeProjectId}`)
+        : Promise.reject(new Error("no project")),
+      API.get<{ harnesses: HarnessProbe[] }>("/api/settings/harnesses"),
+      activeProjectId
+        ? API.get<{ tasks: KanbanTask[]; total: number }>(
+            `/api/tasks?projectId=${encodeURIComponent(activeProjectId)}&limit=20`,
+          )
+        : Promise.reject(new Error("no project")),
+      canonPath
+        ? API.get<{ tasks: CanonTaskItem[] }>(canonPath)
+        : Promise.reject(new Error("no project")),
+      API.get<{ pendingSuggestions: number }>(
+        `/api/brain${activeProjectId ? `?projectId=${encodeURIComponent(activeProjectId)}` : ""}`,
+      ),
+      API.get<unknown[]>("/api/workflows/approvals"),
+    ]);
 
     setAgents(agentsRes.status === "fulfilled" ? agentsRes.value.agents : []);
     setGit(gitRes.status === "fulfilled" ? gitRes.value : null);
@@ -154,9 +161,7 @@ export function Dashboard() {
             .slice(0, 8)
         : [],
     );
-    setCanonTasks(
-      canonRes.status === "fulfilled" ? canonRes.value.tasks : [],
-    );
+    setCanonTasks(canonRes.status === "fulfilled" ? canonRes.value.tasks : []);
     setPendingSoul(
       brainRes.status === "fulfilled"
         ? (brainRes.value.pendingSuggestions ?? 0)

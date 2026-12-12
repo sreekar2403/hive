@@ -51,9 +51,7 @@ export async function listWorkflows(
 
 /** Every workflow across projects (the catalog's default view). */
 export async function listAllWorkflows(): Promise<WorkflowRecord[]> {
-  const data = await API.get<{ workflows: WorkflowRecord[] }>(
-    "/api/workflows",
-  );
+  const data = await API.get<{ workflows: WorkflowRecord[] }>("/api/workflows");
   return data.workflows;
 }
 

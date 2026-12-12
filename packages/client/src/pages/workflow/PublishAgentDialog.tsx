@@ -1,10 +1,16 @@
 import { useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
-import { Badge, Button, Field, IconButton, Input, Modal, Select, Textarea } from "../../components/ui";
 import {
-  publishWorkflowAgent,
-  unpublishWorkflowAgent,
-} from "./api";
+  Badge,
+  Button,
+  Field,
+  IconButton,
+  Input,
+  Modal,
+  Select,
+  Textarea,
+} from "../../components/ui";
+import { publishWorkflowAgent, unpublishWorkflowAgent } from "./api";
 import type { WorkflowAgentInput, WorkflowAgentManifest } from "./types";
 
 const INPUT_TYPES: WorkflowAgentInput["type"][] = [
@@ -17,7 +23,9 @@ const INPUT_TYPES: WorkflowAgentInput["type"][] = [
 
 function defaultManifest(): WorkflowAgentManifest {
   return {
-    inputs: [{ name: "request", label: "Request", type: "textarea", required: true }],
+    inputs: [
+      { name: "request", label: "Request", type: "textarea", required: true },
+    ],
     outputMode: "answer",
   };
 }
@@ -58,7 +66,9 @@ export function PublishAgentDialog({
   function patchInput(i: number, patch: Partial<WorkflowAgentInput>) {
     setManifest((m) => ({
       ...m,
-      inputs: m.inputs.map((inp, idx) => (idx === i ? { ...inp, ...patch } : inp)),
+      inputs: m.inputs.map((inp, idx) =>
+        idx === i ? { ...inp, ...patch } : inp,
+      ),
     }));
   }
 
@@ -67,20 +77,30 @@ export function PublishAgentDialog({
       ...m,
       inputs: [
         ...m.inputs,
-        { name: `field${m.inputs.length + 1}`, label: `Field ${m.inputs.length + 1}`, type: "text" },
+        {
+          name: `field${m.inputs.length + 1}`,
+          label: `Field ${m.inputs.length + 1}`,
+          type: "text",
+        },
       ],
     }));
   }
 
   function removeInput(i: number) {
-    setManifest((m) => ({ ...m, inputs: m.inputs.filter((_, idx) => idx !== i) }));
+    setManifest((m) => ({
+      ...m,
+      inputs: m.inputs.filter((_, idx) => idx !== i),
+    }));
   }
 
   async function publish() {
     setBusy(true);
     setError(null);
     try {
-      const res = await publishWorkflowAgent(workflowId, { description, manifest });
+      const res = await publishWorkflowAgent(workflowId, {
+        description,
+        manifest,
+      });
       onChanged(res.version, res.manifest, description);
       onClose();
     } catch (err) {
@@ -113,15 +133,27 @@ export function PublishAgentDialog({
       footer={
         <>
           {publishedVersion ? (
-            <Button variant="danger" onClick={() => void unpublish()} disabled={busy}>
+            <Button
+              variant="danger"
+              onClick={() => void unpublish()}
+              disabled={busy}
+            >
               Unpublish
             </Button>
           ) : null}
           <Button onClick={onClose} disabled={busy}>
             Cancel
           </Button>
-          <Button variant="primary" onClick={() => void publish()} disabled={busy}>
-            {busy ? "Publishing…" : publishedVersion ? `Publish v${publishedVersion + 1}` : "Publish agent"}
+          <Button
+            variant="primary"
+            onClick={() => void publish()}
+            disabled={busy}
+          >
+            {busy
+              ? "Publishing…"
+              : publishedVersion
+                ? `Publish v${publishedVersion + 1}`
+                : "Publish agent"}
           </Button>
         </>
       }
@@ -152,12 +184,15 @@ export function PublishAgentDialog({
               onChange={(e) =>
                 setManifest((m) => ({
                   ...m,
-                  outputMode: e.target.value === "context" ? "context" : "answer",
+                  outputMode:
+                    e.target.value === "context" ? "context" : "answer",
                 }))
               }
             >
               <option value="answer">Return as the answer</option>
-              <option value="context">Feed into the conversation as context</option>
+              <option value="context">
+                Feed into the conversation as context
+              </option>
             </Select>
           )}
         </Field>
@@ -169,7 +204,10 @@ export function PublishAgentDialog({
             </Button>
           </div>
           {manifest.inputs.map((inp, i) => (
-            <div key={i} className="rounded-md border border-line p-2.5 flex flex-col gap-2">
+            <div
+              key={i}
+              className="rounded-md border border-line p-2.5 flex flex-col gap-2"
+            >
               <div className="grid grid-cols-2 gap-2">
                 <Field label="Field name">
                   {(id) => (
@@ -197,7 +235,9 @@ export function PublishAgentDialog({
                       id={id}
                       value={inp.type}
                       onChange={(e) =>
-                        patchInput(i, { type: e.target.value as WorkflowAgentInput["type"] })
+                        patchInput(i, {
+                          type: e.target.value as WorkflowAgentInput["type"],
+                        })
                       }
                     >
                       {INPUT_TYPES.map((t) => (
@@ -213,7 +253,9 @@ export function PublishAgentDialog({
                     <Input
                       id={id}
                       value={inp.default ?? ""}
-                      onChange={(e) => patchInput(i, { default: e.target.value })}
+                      onChange={(e) =>
+                        patchInput(i, { default: e.target.value })
+                      }
                     />
                   )}
                 </Field>
@@ -242,12 +284,19 @@ export function PublishAgentDialog({
                   <input
                     type="checkbox"
                     checked={inp.required === true}
-                    onChange={(e) => patchInput(i, { required: e.target.checked })}
+                    onChange={(e) =>
+                      patchInput(i, { required: e.target.checked })
+                    }
                   />
                   Required
                 </label>
                 <span className="ml-auto">
-                  <IconButton size="sm" variant="danger" onClick={() => removeInput(i)} aria-label="Remove input">
+                  <IconButton
+                    size="sm"
+                    variant="danger"
+                    onClick={() => removeInput(i)}
+                    aria-label="Remove input"
+                  >
                     <Trash2 className="size-3.5" />
                   </IconButton>
                 </span>
@@ -255,9 +304,11 @@ export function PublishAgentDialog({
             </div>
           ))}
           <p className="text-[11px] text-faint leading-snug">
-            Values reach the workflow as <span className="font-mono">{"{{input}}"}</span> — a
-            single field passes through as-is; several arrive as labelled lines. A{" "}
-            <span className="font-mono">chatInput</span> node reads the same value.
+            Values reach the workflow as{" "}
+            <span className="font-mono">{"{{input}}"}</span> — a single field
+            passes through as-is; several arrive as labelled lines. A{" "}
+            <span className="font-mono">chatInput</span> node reads the same
+            value.
           </p>
         </div>
         {error ? (

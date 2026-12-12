@@ -41,7 +41,8 @@ function categoryAccent(eyebrow?: string): string {
   if (/gate|parallel|join|loop|condition/i.test(e)) return "#4f52c4";
   if (/approval/i.test(e)) return "#96690f";
   if (/tool|http|web|url|notify/i.test(e)) return "#c2532a";
-  if (/file|data|json|transform|variable|template|vector/i.test(e)) return "#3a63b0";
+  if (/file|data|json|transform|variable|template|vector/i.test(e))
+    return "#3a63b0";
   if (/trigger/i.test(e)) return "#2f7a5a";
   return "var(--hive-border-strong)";
 }
