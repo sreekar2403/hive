@@ -9,6 +9,7 @@ pnpm-lock.yaml
 # Build outputs
 dist/
 packages/*/dist/
+packages/client/.stage-app/
 packages/client/electron/dist/
 *.tsbuildinfo
 

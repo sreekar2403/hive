@@ -3,6 +3,7 @@ import {
   BrowserWindow,
   globalShortcut,
   ipcMain,
+  nativeImage,
   nativeTheme,
 } from "electron";
 import * as path from "path";
@@ -69,6 +70,13 @@ function createWindow() {
     show: false,
   });
 
+  // Belt and braces for the Windows taskbar: some versions only honor
+  // setIcon() for the button graphic, not the constructor option alone.
+  const appIcon = nativeImage.createFromPath(
+    path.join(__dirname, "..", "icons", ICON_FILE),
+  );
+  if (!appIcon.isEmpty()) mainWindow.setIcon(appIcon);
+
   // Avoid the blank-window flash on startup.
   mainWindow.once("ready-to-show", () => mainWindow?.show());
 
@@ -104,7 +112,12 @@ function showFailure(detail: string) {
   window.loadURL(errorPageUrl("Hive could not start", detail));
 }
 
-if (process.platform === "win32") {
+if (process.platform === "win32" && app.isPackaged) {
+  // Packaged only: the installed exe/shortcut carries our icon under this
+  // AUMID. In dev (unpackaged, electron.exe), a custom AUMID with no
+  // registered app makes the taskbar fall back to Electron's own icon,
+  // overriding the window icon — leaving it unset lets the window icon
+  // (set above) drive the taskbar button instead.
   app.setAppUserModelId(APP_ID);
 }
 

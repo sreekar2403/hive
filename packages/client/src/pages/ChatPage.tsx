@@ -8,6 +8,7 @@ import {
 } from "react";
 import { useNavigate } from "react-router-dom";
 import {
+  Bot,
   FileText,
   FolderGit2,
   Globe,
@@ -18,14 +19,18 @@ import {
   Send,
   Trash2,
   Wand2,
-  Waypoints,
+  Workflow,
   X,
+  Waypoints,
 } from "lucide-react";
 import {
   Badge,
   Button,
   EmptyState,
+  Field,
   IconButton,
+  Input,
+  Select,
   StatusDot,
   Textarea,
 } from "../components/ui";
@@ -44,6 +49,7 @@ import { SoulSuggestions } from "./chat/SoulSuggestions";
 import { PermissionPane } from "./chat/PermissionPane";
 import { useAttachments } from "./chat/useAttachments";
 import { Markdown } from "../components/Markdown";
+import type { WorkflowAgentRecord } from "./workflow/types";
 import { cn } from "../lib/cn";
 import { API } from "../lib/api";
 
@@ -84,6 +90,7 @@ export function ChatPage() {
     newSession,
     deleteSession,
     send,
+    startWorkflowAgent,
   } = useChat();
   const { focusTrace } = useLogs();
   const { activeProject, activeProjectId, isGeneralWorkspace } = useProjects();
@@ -101,6 +108,12 @@ export function ChatPage() {
   const files = useAttachments();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
+  const [agents, setAgents] = useState<WorkflowAgentRecord[]>([]);
+  const [agentsOpen, setAgentsOpen] = useState(false);
+  const [pendingAgent, setPendingAgent] = useState<{
+    agent: WorkflowAgentRecord;
+    values: Record<string, string>;
+  } | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const lastSessionRef = useRef<string | null>(activeId);
 
@@ -121,6 +134,63 @@ export function ChatPage() {
     },
     [activeId],
   );
+
+  // Every published workflow agent, across projects — a solo user's
+  // agents are theirs everywhere; the picker labels each one's project.
+  useEffect(() => {
+    let cancelled = false;
+    API.get<{ agents: WorkflowAgentRecord[] }>(`/api/workflows/agents`)
+      .then((d) => {
+        if (!cancelled) setAgents(d.agents);
+      })
+      .catch(() => {
+        if (!cancelled) setAgents([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const pendingAgentValid =
+    !pendingAgent ||
+    pendingAgent.agent.manifest.inputs.every(
+      (inp) =>
+        !inp.required ||
+        (pendingAgent.values[inp.name]?.trim() ?? "").length > 0,
+    );
+
+  function composeAgentInput(
+    agent: WorkflowAgentRecord,
+    values: Record<string, string>,
+  ): string {
+    const parts = agent.manifest.inputs
+      .map((inp) => {
+        const raw = values[inp.name] ?? "";
+        const value =
+          inp.type === "boolean" ? (raw === "true" ? "yes" : "no") : raw.trim();
+        return { inp, value };
+      })
+      .filter(({ value }) => value.length > 0);
+    if (parts.length === 1 && agent.manifest.inputs.length === 1) {
+      return parts[0].value;
+    }
+    return parts.map(({ inp, value }) => `${inp.label}: ${value}`).join("\n");
+  }
+
+  function pickAgent(agent: WorkflowAgentRecord) {
+    const values: Record<string, string> = {};
+    for (const inp of agent.manifest.inputs) {
+      values[inp.name] =
+        inp.default ??
+        (inp.type === "boolean"
+          ? "false"
+          : inp.type === "select"
+            ? (inp.options?.[0] ?? "")
+            : "");
+    }
+    setPendingAgent({ agent, values });
+    setAgentsOpen(false);
+  }
 
   // Restore where the reader was before they left the page; new messages
   // still pin the view to the bottom.
@@ -211,9 +281,33 @@ export function ChatPage() {
   }, [draft, creating, activeProjectId, updateInput]);
 
   const submit = useCallback(() => {
+    if (sending) return;
+    // A published workflow agent takes the turn instead of a harness:
+    // its run streams back as a workflow card in the conversation.
+    if (pendingAgent) {
+      if (!pendingAgentValid) return;
+      const composed = composeAgentInput(
+        pendingAgent.agent,
+        pendingAgent.values,
+      );
+      const displayText =
+        composed.trim() || input.trim() || pendingAgent.agent.name;
+      const call = {
+        workflowId: pendingAgent.agent.id,
+        workflowName: pendingAgent.agent.name,
+        displayText,
+        input: composed,
+        sessionId: activeId ?? undefined,
+      };
+      setPendingAgent(null);
+      updateInput("");
+      files.clear();
+      void startWorkflowAgent(call);
+      return;
+    }
     // An image on its own is a message — "what is wrong here?" with a
     // screenshot needs no accompanying sentence.
-    if ((!input.trim() && files.attachments.length === 0) || sending) return;
+    if (!input.trim() && files.attachments.length === 0) return;
     const text = input;
     const sent = files.attachments.map(({ id, name, mimeType, size }) => ({
       id,
@@ -224,7 +318,17 @@ export function ChatPage() {
     updateInput("");
     files.clear();
     void send(text, activeId ?? undefined, sent);
-  }, [input, sending, updateInput, send, activeId, files]);
+  }, [
+    input,
+    sending,
+    updateInput,
+    send,
+    activeId,
+    files,
+    pendingAgent,
+    pendingAgentValid,
+    startWorkflowAgent,
+  ]);
 
   const retry = useCallback(
     (index: number) => {
@@ -408,6 +512,151 @@ export function ChatPage() {
                 the run is watched — approving re-runs the task with the
                 command allowed. Keyed by session so a switch never shows
                 the old chat's requests. */}
+            {agentsOpen ? (
+              <div className="rounded-lg border border-line bg-surface shadow-card overflow-hidden">
+                <div className="px-3 py-2 border-b border-line eyebrow">
+                  Workflow agents
+                </div>
+                {agents.length === 0 ? (
+                  <p className="px-3 py-2.5 text-[12px] text-muted">
+                    No published workflow agents for this project yet — publish
+                    one from the Workflows builder and it shows up here.
+                  </p>
+                ) : (
+                  <ul className="max-h-56 overflow-y-auto">
+                    {agents.map((a) => (
+                      <li key={a.id}>
+                        <button
+                          onClick={() => pickAgent(a)}
+                          disabled={sending}
+                          className="w-full text-left px-3 py-2 hover:bg-surface-2 transition-colors disabled:opacity-50"
+                        >
+                          <span className="flex items-center gap-2 text-[13px] font-medium text-ink">
+                            <Bot className="size-3.5 text-accent shrink-0" />
+                            <span className="truncate">{a.name}</span>
+                            <Badge tone="ok">v{a.publishedVersion ?? 1}</Badge>
+                            {a.projectName ? (
+                              <span className="text-[10px] text-faint truncate">
+                                {a.projectName}
+                              </span>
+                            ) : null}
+                          </span>
+                          {a.description ? (
+                            <span className="block text-[11.5px] text-muted leading-snug mt-0.5 line-clamp-2">
+                              {a.description}
+                            </span>
+                          ) : null}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            ) : null}
+            {pendingAgent ? (
+              <div className="rounded-lg border border-accent-line bg-accent-soft/50 px-3 py-2.5 flex flex-col gap-2.5">
+                <div className="flex items-center gap-2">
+                  <Bot className="size-4 text-accent shrink-0" />
+                  <span className="text-[13px] font-medium text-ink truncate">
+                    {pendingAgent.agent.name}
+                  </span>
+                  <Badge tone="ok">
+                    agent v{pendingAgent.agent.publishedVersion ?? 1}
+                  </Badge>
+                  <span className="ml-auto">
+                    <IconButton
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setPendingAgent(null)}
+                      aria-label="Cancel workflow agent"
+                      disabled={sending}
+                    >
+                      <X className="size-3.5" />
+                    </IconButton>
+                  </span>
+                </div>
+                {pendingAgent.agent.description ? (
+                  <p className="text-[11.5px] text-muted leading-snug">
+                    {pendingAgent.agent.description}
+                  </p>
+                ) : null}
+                <div className="grid sm:grid-cols-2 gap-2">
+                  {pendingAgent.agent.manifest.inputs.map((inp) => (
+                    <Field
+                      key={inp.name}
+                      label={inp.label}
+                      required={inp.required}
+                    >
+                      {(id) => {
+                        const value = pendingAgent.values[inp.name] ?? "";
+                        const setVal = (v: string) =>
+                          setPendingAgent((p) =>
+                            p
+                              ? { ...p, values: { ...p.values, [inp.name]: v } }
+                              : p,
+                          );
+                        if (inp.type === "textarea") {
+                          return (
+                            <Textarea
+                              id={id}
+                              rows={2}
+                              value={value}
+                              onChange={(e) => setVal(e.target.value)}
+                              disabled={sending}
+                            />
+                          );
+                        }
+                        if (inp.type === "boolean") {
+                          return (
+                            <label className="inline-flex items-center gap-2 h-9 text-[13px] text-ink">
+                              <input
+                                id={id}
+                                type="checkbox"
+                                checked={value === "true"}
+                                onChange={(e) =>
+                                  setVal(e.target.checked ? "true" : "false")
+                                }
+                                disabled={sending}
+                              />
+                              {value === "true" ? "Yes" : "No"}
+                            </label>
+                          );
+                        }
+                        if (inp.type === "select") {
+                          return (
+                            <Select
+                              id={id}
+                              value={value}
+                              onChange={(e) => setVal(e.target.value)}
+                              disabled={sending}
+                            >
+                              {(inp.options ?? []).map((o) => (
+                                <option key={o} value={o}>
+                                  {o}
+                                </option>
+                              ))}
+                            </Select>
+                          );
+                        }
+                        return (
+                          <Input
+                            id={id}
+                            type={inp.type === "number" ? "number" : "text"}
+                            value={value}
+                            onChange={(e) => setVal(e.target.value)}
+                            disabled={sending}
+                          />
+                        );
+                      }}
+                    </Field>
+                  ))}
+                </div>
+                <p className="text-[11px] text-faint">
+                  Runs the published workflow here — steps, approvals, and the
+                  result land in this conversation.
+                </p>
+              </div>
+            ) : null}
             <PermissionPane key={activeId} sessionId={activeId} />
             {files.attachments.length > 0 || files.uploading > 0 ? (
               <div className="flex flex-wrap items-center gap-2">
@@ -518,6 +767,19 @@ export function ChatPage() {
                 }}
               />
               <IconButton
+                onClick={() => setAgentsOpen((o) => !o)}
+                disabled={sending}
+                aria-label="Run a workflow agent"
+                title="Run a workflow agent"
+                aria-pressed={agentsOpen || Boolean(pendingAgent)}
+                className={cn(
+                  "h-9 w-9 shrink-0",
+                  pendingAgent && "bg-accent-soft text-accent",
+                )}
+              >
+                <Bot className="size-4" />
+              </IconButton>
+              <IconButton
                 onClick={() => fileInputRef.current?.click()}
                 disabled={sending}
                 aria-label="Attach a file"
@@ -577,13 +839,20 @@ export function ChatPage() {
                 variant="primary"
                 onClick={submit}
                 disabled={
-                  (!input.trim() && files.attachments.length === 0) || sending
+                  sending ||
+                  (pendingAgent
+                    ? !pendingAgentValid
+                    : !input.trim() && files.attachments.length === 0)
                 }
                 aria-label="Send"
                 className="h-9"
               >
-                <Send className="size-4" />
-                {sending ? "Working…" : "Send"}
+                {pendingAgent ? (
+                  <Bot className="size-4" />
+                ) : (
+                  <Send className="size-4" />
+                )}
+                {sending ? "Working…" : pendingAgent ? "Run agent" : "Send"}
               </Button>
             </div>
             <div className="flex items-center gap-2">
@@ -669,6 +938,49 @@ function Message({
             {message.content}
           </div>
         ) : null}
+      </div>
+    );
+  }
+
+  if (message.kind === "workflow") {
+    const wfStatus = message.workflowStatus ?? message.status ?? "running";
+    const tone =
+      message.status === "failed"
+        ? "danger"
+        : wfStatus === "success" || message.status === "completed"
+          ? "ok"
+          : "accent";
+    return (
+      <div className="flex flex-col gap-1.5 items-start w-full max-w-[85%]">
+        <div className="flex items-center gap-2 flex-wrap">
+          <Badge tone={tone}>
+            <Workflow className="size-3 mr-1" />
+            {message.workflowName ?? "Workflow agent"}
+          </Badge>
+          <span className="text-[11px] text-faint capitalize">
+            {wfStatus.replace("_", " ")}
+          </span>
+          {message.workflowId && message.runId ? (
+            <a
+              href={`#/workflows/${message.workflowId}?run=${message.runId}`}
+              className="inline-flex items-center gap-1 text-[11px] text-accent hover:underline"
+            >
+              <Waypoints className="size-3" />
+              Open run
+            </a>
+          ) : null}
+          {!message.status ? <StatusDot tone="accent" pulse /> : null}
+        </div>
+        <div
+          className={cn(
+            "w-full px-3.5 py-2.5 rounded-lg border text-[13px] break-words",
+            failed
+              ? "bg-danger-soft border-danger text-danger"
+              : "bg-surface border-line text-ink",
+          )}
+        >
+          <Markdown>{message.content || "(no output)"}</Markdown>
+        </div>
       </div>
     );
   }

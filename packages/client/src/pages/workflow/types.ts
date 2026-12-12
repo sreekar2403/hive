@@ -267,4 +267,36 @@ export interface WorkflowRecord {
   edges: HiveEdge[];
   created_at: number;
   updated_at: number;
+  /** Published-as-chat-agent state (set by POST /:id/publish). */
+  description?: string | null;
+  tool_enabled?: number | null;
+  manifest?: string | WorkflowAgentManifest | null;
+  published_version?: number | null;
+}
+
+/** One input field on a published workflow agent's Chat invocation form. */
+export interface WorkflowAgentInput {
+  name: string;
+  label: string;
+  type: "text" | "textarea" | "number" | "boolean" | "select";
+  required?: boolean;
+  default?: string;
+  options?: string[];
+}
+
+/** The contract a published workflow exposes to Chat. Mirrors the server. */
+export interface WorkflowAgentManifest {
+  inputs: WorkflowAgentInput[];
+  outputMode: "answer" | "context";
+}
+
+export interface WorkflowAgentRecord {
+  id: string;
+  name: string;
+  description: string;
+  projectId: string | null;
+  projectName?: string | null;
+  manifest: WorkflowAgentManifest;
+  publishedVersion: number | null;
+  updatedAt: number;
 }

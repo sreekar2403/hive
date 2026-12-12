@@ -10,6 +10,7 @@ export type WorkflowRunStatus =
   | "success"
   | "failed"
   | "cancelled";
+export type WorkflowRunTrigger = "manual" | "schedule" | "subflow" | "chat";
 export type WorkflowRunStepStatus =
   "pending" | "running" | "waiting_approval" | "success" | "failed" | "skipped";
 
@@ -17,8 +18,10 @@ export interface WorkflowRun {
   id: string;
   workflow_id: string;
   project_id: string | null;
-  trigger: "manual" | "schedule" | "subflow";
+  trigger: WorkflowRunTrigger;
   schedule_id: string | null;
+  /** Chat session that launched this run (trigger "chat"), when known. */
+  session_id?: string | null;
   input: string;
   output: string;
   error: string;
@@ -35,6 +38,8 @@ export interface WorkflowRunStep {
   status: WorkflowRunStepStatus;
   output: string;
   error: string;
+  /** JSON artifacts for the step (e.g. files an agent step changed). */
+  artifacts?: string | null;
   started_at: number;
   finished_at: number | null;
 }
@@ -44,6 +49,7 @@ export function createWorkflowRun(input: {
   projectId: string | null;
   trigger: WorkflowRun["trigger"];
   scheduleId?: string | null;
+  sessionId?: string | null;
   input?: string;
 }): WorkflowRun {
   const run: WorkflowRun = {
@@ -52,6 +58,7 @@ export function createWorkflowRun(input: {
     project_id: input.projectId,
     trigger: input.trigger,
     schedule_id: input.scheduleId ?? null,
+    session_id: input.sessionId ?? null,
     input: input.input ?? "",
     output: "",
     error: "",
@@ -62,7 +69,7 @@ export function createWorkflowRun(input: {
 
   getDb()
     .prepare(
-      `INSERT INTO workflow_runs (id, workflow_id, project_id, trigger, schedule_id, input, output, error, status, started_at, finished_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO workflow_runs (id, workflow_id, project_id, trigger, schedule_id, session_id, input, output, error, status, started_at, finished_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       run.id,
@@ -70,6 +77,7 @@ export function createWorkflowRun(input: {
       run.project_id,
       run.trigger,
       run.schedule_id,
+      run.session_id,
       run.input,
       run.output,
       run.error,
@@ -205,6 +213,7 @@ export function updateWorkflowStep(
     status?: WorkflowRunStepStatus;
     output?: string;
     error?: string;
+    artifacts?: string | null;
     finishedAt?: number | null;
   },
 ): void {
@@ -214,13 +223,14 @@ export function updateWorkflowStep(
   const status = patch.status ?? existing.status;
   const output = patch.output ?? existing.output;
   const error = patch.error ?? existing.error;
+  const artifacts = patch.artifacts ?? existing.artifacts ?? null;
   const finishedAt = patch.finishedAt ?? existing.finished_at;
 
   getDb()
     .prepare(
-      `UPDATE workflow_run_steps SET status = ?, output = ?, error = ?, finished_at = ? WHERE id = ?`,
+      `UPDATE workflow_run_steps SET status = ?, output = ?, error = ?, artifacts = ?, finished_at = ? WHERE id = ?`,
     )
-    .run(status, output, error, finishedAt, id);
+    .run(status, output, error, artifacts, finishedAt, id);
 }
 
 export function getWorkflowRunStep(id: string): WorkflowRunStep | undefined {

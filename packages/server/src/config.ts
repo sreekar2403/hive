@@ -109,6 +109,13 @@ export interface SecondBrainConfig {
     model: string;
     /** Records below this confidence are stored but never surfaced to agents. */
     minConfidence: number;
+    /**
+     * Suggestions at or above this confidence are applied to soul.md
+     * without asking (0 disables). The heuristic derivations cap out
+     * below this, so in practice only LLM-synthesised entries with a
+     * strong signal auto-apply; everything else waits in the queue.
+     */
+    autoApplyAboveConfidence: number;
     /** Cap on how many soul.md suggestions one batch may queue. */
     maxSuggestionsPerBatch: number;
   };
@@ -973,6 +980,7 @@ export function createDefaultSecondBrainConfig(): SecondBrainConfig {
       batchIntervalMs: 6 * 60 * 60 * 1000,
       model: "",
       minConfidence: 0.35,
+      autoApplyAboveConfidence: 0.9,
       maxSuggestionsPerBatch: 5,
     },
     routing: {

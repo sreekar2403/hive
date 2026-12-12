@@ -17,6 +17,7 @@ export interface WorkflowRunRecord {
   project_id: string | null;
   trigger: string;
   schedule_id: string | null;
+  session_id?: string | null;
   input: string;
   output: string;
   error: string;
@@ -34,6 +35,8 @@ export interface WorkflowRunStepRecord {
   status: WorkflowRunStepStatus;
   output: string;
   error: string;
+  /** JSON: { filesChanged, harness, model } for agent steps. */
+  artifacts?: string | null;
   started_at: number;
   finished_at: number | null;
 }
@@ -41,10 +44,14 @@ export interface WorkflowRunStepRecord {
 export async function startRun(
   workflowId: string,
   input?: string,
+  opts?: { sessionId?: string },
 ): Promise<WorkflowRunRecord> {
   const data = await API.post<{ run: WorkflowRunRecord }>(
     `/api/workflows/${workflowId}/run`,
-    { input: input ?? "" },
+    {
+      input: input ?? "",
+      ...(opts?.sessionId ? { sessionId: opts.sessionId } : {}),
+    },
   );
   return data.run;
 }

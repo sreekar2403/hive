@@ -1,7 +1,7 @@
 import type { HiveEdge, HiveNode } from "./types";
 
-const COLUMN_GAP = 340;
-const ROW_GAP = 260;
+const COLUMN_GAP = 384;
+const ROW_GAP = 300;
 
 /**
  * Cards grew to ~280px wide during the builder restructure, so graphs laid
@@ -13,7 +13,7 @@ export function needsRelayout(nodes: HiveNode[]): boolean {
     for (let j = i + 1; j < nodes.length; j++) {
       const a = nodes[i].position;
       const b = nodes[j].position;
-      if (Math.abs(a.x - b.x) < 300 && Math.abs(a.y - b.y) < 200) return true;
+      if (Math.abs(a.x - b.x) < 340 && Math.abs(a.y - b.y) < 240) return true;
     }
   }
   return false;

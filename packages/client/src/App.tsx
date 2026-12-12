@@ -15,6 +15,7 @@ import { KanbanPage } from "./pages/KanbanPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { LogsPage } from "./pages/LogsPage";
 import { WorkflowBuilderPage } from "./pages/WorkflowBuilderPage";
+import { WorkflowsCatalogPage } from "./pages/WorkflowsCatalogPage";
 import { SchedulePage } from "./pages/SchedulePage";
 import { GitDiffPage } from "./pages/GitDiffPage";
 import { MemoryPage } from "./pages/MemoryPage";
@@ -82,7 +83,7 @@ function App() {
                   />
                   <Route path="chat" element={<ChatPage />} />
                   <Route path="kanban" element={<KanbanPage />} />
-                  <Route path="workflows" element={<WorkflowBuilderPage />} />
+                  <Route path="workflows" element={<WorkflowsCatalogPage />} />
                   <Route path="schedule" element={<SchedulePage />} />
                   <Route path="memory" element={<MemoryPage />} />
                   <Route path="git-diff" element={<GitDiffPage />} />
@@ -91,6 +92,10 @@ function App() {
                   <Route path="logs" element={<LogsPage />} />
                   <Route path="settings" element={<SettingsPage />} />
                 </Route>
+                {/* The builder is a fullscreen surface outside the app
+                    shell: the canvas gets the whole viewport instead of
+                    the column left over after sidebar + rails. */}
+                <Route path="workflows/:id" element={<WorkflowBuilderPage />} />
               </Routes>
             </HashRouter>
           </LogsProvider>
