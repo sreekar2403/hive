@@ -221,4 +221,26 @@ describe("stageApp", () => {
     expect(Object.keys(pkg.dependencies)).toContain("electron-updater");
     expect(pkg.build.files).toContain("server/**/*");
   }, 120_000);
+
+  it("treats an empty HIVE_APP_VERSION as unset, never stamps ''", () => {
+    const prev = process.env.HIVE_APP_VERSION;
+    process.env.HIVE_APP_VERSION = "";
+    try {
+      stageApp({
+        stageDir,
+        clientDist,
+        clientElectronDist: electronDist,
+        clientIcons: icons,
+        serverDist,
+      });
+      const pkg = JSON.parse(
+        fs.readFileSync(path.join(stageDir, "package.json"), "utf8"),
+      );
+      expect(pkg.version).toBeTruthy();
+      expect(pkg.version).not.toBe("");
+    } finally {
+      if (prev === undefined) delete process.env.HIVE_APP_VERSION;
+      else process.env.HIVE_APP_VERSION = prev;
+    }
+  }, 120_000);
 });

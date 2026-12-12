@@ -26,6 +26,13 @@ export interface UpdateReady {
 /** The slice of electron-updater this module uses. */
 export interface UpdaterLike {
   autoDownload: boolean;
+  /**
+   * electron-updater defaults this to `true`: install a downloaded update
+   * when the app quits. That makes quitting look like consent — it isn't,
+   * and a relaunch mid-evening is exactly the surprise rule 1 forbids.
+   * The watcher pins it to `false`; only the renderer's button installs.
+   */
+  autoInstallOnAppQuit: boolean;
   checkForUpdates(): Promise<unknown>;
   quitAndInstall(isSilent?: boolean, isForceRunAfter?: boolean): void;
   on(
@@ -79,8 +86,9 @@ export function startUpdateWatcher(options: {
   if (!enabled) return () => {};
 
   // The download happens in the background; nothing is installed until the
-  // person says so.
+  // person says so — not on a timer, and not on quit either.
   updater.autoDownload = true;
+  updater.autoInstallOnAppQuit = false;
 
   updater.on("update-downloaded", (info) => {
     onReady({

@@ -35,7 +35,10 @@ function getText(url, timeoutMs = 1500) {
       });
       res.on("end", () => resolve(body));
     });
-    req.setTimeout(timeoutMs, () => req.destroy());
+    // Destroying with an error matters: a bare destroy() emits no
+    // 'error', so a peer that accepts and stalls would hang this promise
+    // (and every caller waiting on it) forever.
+    req.setTimeout(timeoutMs, () => req.destroy(new Error("timed out")));
     req.on("error", () => resolve(null));
   });
 }
@@ -57,7 +60,7 @@ function getJson(url, token, timeoutMs = 1500) {
         });
       },
     );
-    req.setTimeout(timeoutMs, () => req.destroy());
+    req.setTimeout(timeoutMs, () => req.destroy(new Error("timed out")));
     req.on("error", () => resolve(null));
   });
 }
@@ -115,8 +118,13 @@ async function portInUse(port) {
  * would put the wrong application in Hive's window.
  */
 async function isHiveUi(port, marker = "hive-ui") {
-  const body = await getText(`http://127.0.0.1:${port}/__hive/ping`);
-  return body !== null && body.trim() === marker;
+  // Both families, like portInUse: the Vite UI binds IPv6 loopback only,
+  // so an IPv4-only probe misses a running Hive UI and spawns a duplicate.
+  const hosts = ["127.0.0.1", "[::1]"];
+  const bodies = await Promise.all(
+    hosts.map((host) => getText(`http://${host}:${port}/__hive/ping`)),
+  );
+  return bodies.some((body) => body !== null && body.trim() === marker);
 }
 
 /**

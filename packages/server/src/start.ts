@@ -51,7 +51,7 @@ export async function startHiveServer(
   options: StartHiveServerOptions = {},
 ): Promise<RunningHiveServer> {
   const config = options.config ?? loadConfig();
-  if (options.port) config.server.port = options.port;
+  if (options.port !== undefined) config.server.port = options.port;
 
   const harnesses = await registerHarnesses(config, (line) =>
     console.log(line),

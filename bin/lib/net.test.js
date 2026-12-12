@@ -30,10 +30,10 @@ const {
 } = require("./net.js");
 
 /** A server that answers like something, on a free port. */
-function answerAs(handler) {
+function answerAs(handler, host = "127.0.0.1") {
   const server = http.createServer(handler);
   return new Promise((resolve) => {
-    server.listen(0, "127.0.0.1", () => {
+    server.listen(0, host, () => {
       const address = server.address();
       const port = typeof address === "object" && address ? address.port : 0;
       resolve({
@@ -234,6 +234,15 @@ describe("isHiveUi", () => {
       res.writeHead(200, { "Content-Type": "text/plain" });
       res.end("hive-ui");
     });
+    expect(await isHiveUi(server.port)).toBe(true);
+    await server.close();
+  });
+
+  it("recognises Hive's UI bound to IPv6 loopback only (as Vite does)", async () => {
+    const server = await answerAs((_req, res) => {
+      res.writeHead(200, { "Content-Type": "text/plain" });
+      res.end("hive-ui");
+    }, "::1");
     expect(await isHiveUi(server.port)).toBe(true);
     await server.close();
   });

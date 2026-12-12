@@ -80,7 +80,20 @@ first start creates it. Non-loopback binding requires `HIVE_AUTH_TOKEN`.
 
 ## Quick start
 
-**Prerequisites**
+**Windows desktop app (no Node/pnpm needed):** download `Hive-Setup-<version>.exe` from the
+[latest release](https://github.com/sreekar2403/hive/releases/latest), run it, and launch Hive from
+the Start menu. The app carries its own server and updates itself in the background (it asks before
+installing — never mid-task). You still need at least one agent CLI on your PATH (opencode, claude,
+codex, …); Hive reports what it can find in Settings.
+
+> **SmartScreen:** the installer is not code-signed yet, so Windows may show “Windows protected your
+> PC”. Click **More info → Run anyway** — that's expected for now, not a sign the download is corrupt.
+> Verify you downloaded it from the GitHub release above if in any doubt.
+
+Your data lives in `%APPDATA%\Hive` and survives updates and reinstalls; uninstalling Hive leaves it
+in place.
+
+**From source instead — prerequisites**
 
 - Node.js 22+ and [pnpm](https://pnpm.io) 9+
 - At least one agent CLI on your PATH. Hive works with one and gets more useful with each one you

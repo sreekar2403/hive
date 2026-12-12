@@ -18,6 +18,8 @@ function fakeUpdater() {
   const listeners: Record<string, ((arg: unknown) => void)[]> = {};
   const updater = {
     autoDownload: false,
+    // The real default (electron-updater): install on quit unless told not to.
+    autoInstallOnAppQuit: true,
     checks: 0,
     installed: 0,
     checkForUpdates: vi.fn(async () => {
@@ -75,6 +77,13 @@ describe("startUpdateWatcher", () => {
     const updater = fakeUpdater();
     startUpdateWatcher({ updater, enabled: true, onReady: () => {} });
     expect(updater.autoDownload).toBe(true);
+  });
+
+  it("never installs on quit — quitting is not consent", () => {
+    const updater = fakeUpdater();
+    startUpdateWatcher({ updater, enabled: true, onReady: () => {} });
+    expect(updater.autoInstallOnAppQuit).toBe(false);
+    expect(updater.installed).toBe(0);
   });
 
   it("announces an update that has been downloaded", () => {

@@ -47,6 +47,11 @@ export function AppUpdateNotice() {
             Hive {update.version} has been downloaded. Restart when you are not
             mid-task; running agents finish on the version they started on.
           </p>
+          {update.releaseNotes ? (
+            <p className="mt-2 text-[11px] leading-snug text-muted whitespace-pre-wrap line-clamp-4 border-t border-line pt-2">
+              {update.releaseNotes}
+            </p>
+          ) : null}
           <div className="mt-3 flex items-center gap-2">
             <button
               onClick={() => window.electronAPI?.installUpdate?.()}

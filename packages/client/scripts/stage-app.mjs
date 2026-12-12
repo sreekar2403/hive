@@ -219,8 +219,12 @@ export function stageApp(options = {}) {
   const serverDir = options.serverDir ?? path.join(REPO, "packages", "server");
   const stageDir = options.stageDir ?? path.join(CLIENT, ".stage-app");
   const clientPkg = manifest(clientDir);
+  // `||`, not `??`: an empty version from CI is a bug upstream, but it
+  // must degrade to the package version rather than stamp an empty
+  // version into the staged manifest (artifact names and latest.yml
+  // would silently break).
   const version =
-    options.version ?? process.env.HIVE_APP_VERSION ?? clientPkg.version;
+    options.version || process.env.HIVE_APP_VERSION || clientPkg.version;
 
   const clientDist = options.clientDist ?? path.join(clientDir, "dist");
   const clientElectronDist =

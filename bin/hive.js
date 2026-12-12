@@ -531,20 +531,27 @@ async function startUi(options) {
 
 /** Electron runs compiled JS; rebuild only when the sources are newer. */
 function buildElectronMain() {
-  const sources = ["main.ts", "preload.ts"].map((f) =>
-    path.join(CLIENT, "electron", f),
+  const sources = ["main.ts", "preload.ts", "server.ts", "updater.ts", "errorPage.ts"].map(
+    (f) => path.join(CLIENT, "electron", f),
   );
-  const outputs = ["main.js", "preload.js"].map((f) =>
-    path.join(CLIENT, "electron", "dist", f),
-  );
+  const outputs = [
+    "main.js",
+    "preload.js",
+    "server.js",
+    "updater.js",
+    "errorPage.js",
+  ].map((f) => path.join(CLIENT, "electron", "dist", f));
 
-  const newest = (files) =>
+  // A missing source forces a build; a missing output must NOT (that
+  // would read as "newer than everything" and skip compiling a clean
+  // checkout's shell entirely).
+  const newest = (files, missingValue) =>
     files.reduce((max, file) => {
-      if (!fs.existsSync(file)) return Infinity;
+      if (!fs.existsSync(file)) return missingValue;
       return Math.max(max, fs.statSync(file).mtimeMs);
     }, 0);
 
-  if (newest(sources) <= newest(outputs)) return;
+  if (newest(sources, Infinity) <= newest(outputs, 0)) return;
 
   const tsc = requireTool("tsc", INSTALL_HINT);
   note("compiling the desktop shell…");
@@ -840,9 +847,14 @@ async function doctorCommand(options) {
   }
 
   const record = readRuntimeFile(runtimeFilePath(ROOT));
+  // Probe the ports this checkout ACTUALLY used (per the record), not the
+  // defaults — after a fallback they differ, and labelling default-port
+  // results with actual ports misreports exactly the collision case.
+  const apiPort = Number(record?.apiPort) || options.apiPort;
+  const uiPort = Number(record?.uiPort) || options.uiPort;
   const [api, ui, ollama, lmstudio] = await Promise.all([
-    hiveIsListening(options.apiPort),
-    portInUse(options.uiPort),
+    hiveIsListening(apiPort),
+    portInUse(uiPort),
     get("http://localhost:11434/api/tags")
       .then((c) => c === 200)
       .catch(() => false),
@@ -850,10 +862,6 @@ async function doctorCommand(options) {
       .then((c) => c === 200)
       .catch(() => false),
   ]);
-  // The record knows the ports this checkout actually used; the defaults
-  // are only a guess.
-  const apiPort = Number(record?.apiPort) || options.apiPort;
-  const uiPort = Number(record?.uiPort) || options.uiPort;
   add(
     "info",
     "ports",
