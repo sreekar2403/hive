@@ -36,14 +36,20 @@ they land; keep newest context at the top.
 - [x] **Builder schedule lookup missed legacy schedules** — bound-schedule
   lookup now searches unfiltered (pre-project schedules have null
   `project_id`).
-- [ ] **Stale packaged app vs dev code confusion** — the installed
-  `Hive.exe` (older bundle, own empty DB in `%APPDATA%\Hive`) will never
-  show current UI/data. Use dev `hive` from this repo; rebuild/reinstall
-  the packaged app from current main when packaging resumes. (npm/Vite
-  caches: if the dev UI looks stale, restart `hive`; delete
-  `packages/client/node_modules/.vite` only if it persists. Note a
-  long-running pre-guard dev server wiped the YT Daily graph again on
-  2026-12-12 — always restart `hive` after pulling.)
+- [x] **Stale packaged app vs dev code confusion** — rebuilt the installer
+  from `feat/desktop-exe` + the three workflow-studio commits
+  (cherry-picked), installed over the old app, and migrated the dev
+  database into `%APPDATA%\Hive\storage\cache\hive.db` (2 workflows,
+  7 projects, 8 runs, 1 schedule). The packaged app now shows current
+  UI. WARNING: its auto-updater may offer the upstream release — do not
+  "restart and install" until these commits land upstream, or it will
+  overwrite this build. Rebuilds use the `../hive-desktop` worktree
+  (`pnpm --filter @hive/client run electron:build` equivalent steps in
+  `.github/workflows/ci.yml`). (npm/Vite caches: if the dev UI looks
+  stale, restart `hive`; delete `packages/client/node_modules/.vite`
+  only if it persists. Note a long-running pre-guard dev server wiped
+  the YT Daily graph again on 2026-12-12 — always restart `hive` after
+  pulling.)
 
 ## Deferred (Phase 4, agreed earlier)
 
