@@ -12,6 +12,12 @@ opencode, Codex, Gemini CLI, Cursor Agent, aider, Amp, goose, Crush, Copilot CLI
 and Hive is the thing that routes work to them, keeps them honest, and gives you one place to watch
 it happen.
 
+Repeatable work lives in **workflows**: build a node graph in the visual builder, watch it execute
+painted onto the canvas, then **publish it as a chat agent** — a named, versioned tool you invoke
+straight from the composer like any other agent. Hive also ships as an
+[installed desktop app](#installed-desktop-app) (Windows installer from the Releases page), not
+only as a dev checkout.
+
 ```
 ┌─────────────────────────────────────────────────────────────┐
 │  Electron window / browser  ·  React UI (packages/client)   │
@@ -40,13 +46,14 @@ it happen.
 You already run **Claude Code + Codex + opencode + local models**. Now manage them like a team
 instead of eight terminals.
 
-| Problem                   | How Hive solves it                                                                                    |
-| ------------------------- | ----------------------------------------------------------------------------------------------------- |
-| **Which agent for what?** | A model reads the task and dispatches it across every installed CLI and provider — no keyword table   |
-| **Keeping agents honest** | Loop engine retries on real errors, stops on real failures, shows every tool call                     |
-| **Context switching**     | One chat window, persistent sessions per project, activity trail survives page changes                |
-| **Memory that sticks**    | Second Brain builds `soul.md` from what it observes — your preferences, which harness wins which work |
-| **Visibility**            | Office floor (isometric), Kanban board, live logs, git diffs — all in one window                      |
+| Problem                   | How Hive solves it                                                                                                                         |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Which agent for what?** | A model reads the task and dispatches it across every installed CLI and provider — no keyword table                                        |
+| **Keeping agents honest** | Loop engine retries on real errors, stops on real failures, shows every tool call                                                          |
+| **Context switching**     | One chat window, persistent sessions per project, activity trail survives page changes                                                     |
+| **Memory that sticks**    | Second Brain builds `soul.md` from what it observes — your preferences, which harness wins which work                                      |
+| **Visibility**            | Office floor (isometric), Kanban board, live logs, git diffs — all in one window                                                           |
+| **Repeatable work**       | Visual workflow builder (catalog, fullscreen canvas, live run painting); publish a workflow as a chat agent and reuse it from the composer |
 
 ---
 
@@ -137,6 +144,25 @@ run from wherever you invoke them, since both operate on _your_ current git work
 the Hive checkout. Elsewhere it matters: the server resolves `hive.config.json` against
 `process.cwd()`, so starting the pieces by hand from elsewhere loads different configuration. `hive`
 guarantees the right cwd; if you start things manually, do it from the repo root.
+
+### Installed desktop app
+
+Hive also ships as a per-user Windows application (NSIS installer, `Hive-Setup-*.exe` attached to
+[GitHub Releases](https://github.com/sreekar2403/hive/releases)). The installed app carries its own
+server — no checkout and no `hive` command required — and picks a free port itself, so it never
+collides with a dev server on 3001. (The Quick start above has the one-paragraph version.)
+
+- Installs to `%LOCALAPPDATA%\Programs\Hive`; silent install is `Hive-Setup-*.exe /S`. Close the
+  app before installing over it.
+- Its data lives under `%APPDATA%\Hive` (`storage\cache\hive.db`, `hive.config.json`) — **separate**
+  from a dev checkout's repo-root database/config. To bring a dev database across, quit the app and
+  copy `storage\cache\hive.db` from the checkout over `%APPDATA%\Hive\storage\cache\hive.db`
+  (back up any existing file first). Machine-wide memory (`~/.hive/mem/soul.md`) is shared either way.
+- Updates install in place via electron-updater when a _published_ release is newer. Draft releases
+  are never offered. If you fork or build locally, set `updates.enabled: false` in the installed
+  app's `hive.config.json` so it can't overwrite a local build with an upstream release.
+- Build it yourself with the packaging sequence under [Development](#development) (CI runs the same
+  steps on a Windows runner and uploads the installer).
 
 ### Scripting and CI: `hive run`
 
@@ -355,6 +381,13 @@ Ollama's `/api/tags`, LM Studio's `/v1/models`, plus the documented model ids fo
 no list command. A model is identified end to end as `harness/provider/model`, so choosing one pins
 the harness too — and pinning it takes precedence over the router.
 
+**Workflow agents in Chat.** The composer's bot button lists every workflow you have
+**published** (see Workflows, below) across all projects. Picking one renders its manifest inputs
+(text, number, boolean, select — with the descriptions and defaults from publish time); sending
+runs the published snapshot and streams back as a card in the conversation: live status, steps,
+inline approvals, and the final output rendered readably, with a link into the builder's run view.
+The outcome is written into the conversation transcript, so follow-up messages can build on it.
+
 ### The staged loop
 
 By default a task is one harness run, retried on a retryable error. Turn on the **staged loop**
@@ -393,15 +426,46 @@ start is told once, in its prompt.
 - **Kanban** — eight columns across the real life of a task: Backlog, Queued, In progress, In
   review, Testing, Blocked, Done, Failed. Drag or use each card's column control; columns collapse
   so all eight fit; WIP limits flag an overloaded column.
-- **Workflows** — a node graph (trigger, agent task, tool, gate, approval, parallel, join, output)
-  with undo/redo, auto-layout and validation.
+- **Workflows** — see below.
 - **Schedule** — cron-backed recurring runs, with the history of what actually fired.
+
+#### Workflows: build, run, publish
+
+Workflows are Hive's repeatable automations: a node graph (trigger, agent task, LLM call, reviewer,
+tool/shell, gate, parallel/join, loop, approval, file/HTTP/web/data steps, sub-workflows) with
+undo/redo, auto-layout, validation, and an AI generator ("Describe with AI") that drafts a complete
+graph from a sentence.
+
+- **Catalog** (`/workflows`, top-level nav) — every workflow across all projects (projectless
+  included), with a mini-graph thumbnail, last-run health and success rate, project filters and
+  search, plus starter templates. Nothing hides behind the active project.
+- **Builder** — a fullscreen canvas: slim palette flyout (or the **+** rail), inspector drawer only
+  while a node is selected, floating toolbar (Runs, Schedule, Publish, Run). Node cards are compact
+  with a category colour spine and expand on selection.
+- **Operate view** — runs paint onto the graph: the active edge animates, completed paths stay lit,
+  untouched branches dim. The run drawer docks along the bottom with a step timeline (duration
+  bars); clicking a step selects its node, and vice versa. Step output renders by kind — markdown
+  for prose, code blocks for shell/HTTP, a JSON tree for structured payloads — and agent steps
+  persist artifacts (files changed, harness, model) shown as chips.
+- **Publish as a chat agent** — publishing snapshots the graph as a version and attaches a manifest:
+  a "use when…" description, typed inputs, and an output mode. Chat then runs that pinned snapshot
+  (builder edits stay drafts until you re-publish). Unpublishing withdraws it; snapshots are kept
+  as version history (`GET /api/workflows/:id/versions`).
+- **Safety** — approvals pause runs durably (they survive restarts and surface in one inbox),
+  destructive shell commands are gated before they execute, and the server refuses to overwrite a
+  non-empty graph with an empty one (a builder autosave race once wiped a sample workflow).
+
+Manual runs start from the builder; recurring runs bind via **Schedule** (cron). Example graphs you
+can import or adapt live in [`docs/examples/`](docs/examples/).
 
 ### Watching and inspecting
 
 - **Office** — an isometric floor where each agent stands in the zone matching its task's stage.
   Decorative on purpose, but the positions are real: zone = pipeline phase.
-- **Dashboard** — who's working, what's uncommitted, which harnesses are online.
+- **Dashboard** — who's working, what's uncommitted, recent work per project, and a **Needs you**
+  inbox (workflow approvals waiting, memory proposals to review, staged runs awaiting review). The
+  right rail scrolls independently; the harness list shows what's installed-and-ready, with the rest
+  behind one "not installed" link.
 - **Capacity** — how many agents run at once is a property of your machine, not a number typed
   once: leave `loop.maxConcurrentAgents` at `0` and Hive sizes it from your cores and memory.
   Runs past the limit queue in arrival order instead of fighting over the machine, and the Office
@@ -409,7 +473,11 @@ start is told once, in its prompt.
 - **Changes** — working-tree and staged diffs, and commit history, per project.
 - **Logs** — a live tail plus per-task trace spans, so a run can be opened from the message that
   produced it — including the routing decision and why it was made.
-- **Memory** — the per-session key/value store agents share, browsable and editable.
+- **Memory** — the per-session key/value store agents share, browsable and editable. The Second
+  Brain screen holds the `soul.md` approval queue: learned suggestions wait there (the nav and the
+  Dashboard show the pending count) until you approve them. Suggestions scoring at or above
+  `secondBrain.learning.autoApplyAboveConfidence` (default 0.9) apply without asking, and when no
+  learning model is configured the synthesizer falls back to the same small model routing uses.
 - **Permissions** — approve or deny destructive work. This is a real gate, and it watches what the
   agent _does_, not what you asked for: when a run reaches for `git reset --hard` or `rm -rf`, the
   harness process is killed mid-run and the task waits here until someone answers or it times out.
@@ -569,6 +637,11 @@ them change properties people reasonably assume a tool like this already has.
 - **OpenTelemetry GenAI semantic conventions.** The trace system speaks its own shape; emitting the
   GenAI conventions over OTLP would let runs go to Grafana or Honeycomb instead of only the built-in
   Logs page.
+- **Smarter workflow agents in Chat.** Published workflows can already be invoked explicitly from
+  the composer. Next: router-suggested tool calls (the routing model picks an agent and fills its
+  inputs, confirmed in one click for anything that writes), `outputMode: "context"` chaining into a
+  follow-up harness turn, and exposing published agents as MCP tools to the harness CLIs themselves.
+  Tracked in [`docs/WORKFLOW_STUDIO_TODOS.md`](docs/WORKFLOW_STUDIO_TODOS.md).
 
 ---
 
@@ -585,6 +658,22 @@ pnpm lint           # eslint
 pnpm format         # prettier --write .
 pnpm format:check   # CI gate: prettier --check .
 ```
+
+**Packaging the desktop app** (the same sequence CI runs on its Windows job):
+
+```bash
+pnpm install --frozen-lockfile
+pnpm --filter @hive/server exec tsc --build        # plain-node server build
+pnpm --filter @hive/client run build               # Vite renderer build
+pnpm --filter @hive/client run electron:compile    # main/preload/server/updater
+pnpm --filter @hive/client run stage               # flat app tree for electron-builder
+pnpm --filter @hive/client exec electron-builder --projectDir .stage-app --win nsis
+# → packages/client/release/Hive-Setup-*.exe
+```
+
+On Windows, electron-builder's winCodeSign cache extraction creates two macOS symlinks, which needs
+Developer Mode or an elevated shell; without either it fails with “Cannot create symbolic link”.
+(In CI the runner handles this; locally, build from an elevated PowerShell.)
 
 `pnpm build` compiles `shared` + `server` via `tsc --build` and then runs `pnpm --filter @hive/client build`.
 To typecheck without emitting, run `pnpm typecheck` from the root or `pnpm --filter @hive/server exec tsc --noEmit`.
@@ -623,28 +712,39 @@ packages/server/src/harnesses/       one adapter per CLI (+ winShim.ts for .cmd 
 packages/server/src/harnesses/profiles.ts   what each CLI is for — read by the router
 packages/server/src/harnesses/eventStream.ts   each CLI's output format, pinned by tests
 packages/client                      React UI (Vite) + the Electron shell
+packages/client/electron/server.ts   the installed app's embedded server launcher
+packages/client/scripts/stage-app.mjs  assembles the flat tree electron-builder packs
+packages/client/src/pages/workflow/  builder canvas, nodes, inspector, run panel, publish dialog
+packages/client/src/pages/WorkflowsCatalogPage.tsx  workflow catalog (all projects)
 docs/                                architecture, development, API, design system
 docs/examples/                       ready-to-import workflow recipes
+docs/WORKFLOW_STUDIO_TODOS.md        workflow-studio issue tracker + deferred Phase 4 list
 hive.config.json                     configuration, read and written by the app
 ```
 
 ## Troubleshooting
 
-| Symptom                                    | Cause and fix                                                                                                                  |
-| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
-| Everything routes to one harness           | Only one CLI is installed, or the rest are `enabled: false`. `hive doctor` lists what Hive can see.                            |
-| A category always goes to the same agent   | `soul.md` pins it. Delete that `category → harness` line to hand it back to the router's judgement.                            |
-| The setup dialog never appeared            | `setup.completed` is already true. **Settings → Harnesses → Re-run setup**, or `POST /api/setup/reset`.                        |
-| A harness you installed stays switched off | It was off when setup ran, or you declined it. Turn it on in **Settings → Harnesses** — restarts won't override your choice.   |
-| Routing ignores the model you expect       | Something upstream pinned it: a `harness/provider/model` chosen in the composer wins over the router, by design.               |
-| Routing seems to fall back to keywords     | No small model was available to route with. Name one in `routing.llm.model` — the log says so at startup.                      |
-| A task hangs and then fails                | Its prompt matched `permission.destructiveActions`. Answer it on the **Permissions** screen; unanswered, it times out.         |
-| The model picker is empty                  | No agent CLI is on PATH and Ollama/LM Studio aren't running. `hive doctor` says which.                                         |
-| The activity trail is plain text           | Expected for aider, Amp, goose, Crush and Copilot CLI — they emit no structured stream. See the agents table.                  |
-| The activity trail is empty for a harness  | That CLI changed its output format. `hive doctor --deep` runs one real prompt through each CLI and says which stopped parsing. |
-| "not a git repository"                     | The scope's folder isn't a repo. Changed-file detection needs one — that's why the General workspace `git init`s itself.       |
-| Ports already in use                       | `hive stop`, or start with `-p` / `--ui-port`.                                                                                 |
-| Settings look stale after editing the file | The config is a cached singleton. Restart the server, or edit through the Settings screen, which updates it in place.          |
+| Symptom                                                           | Cause and fix                                                                                                                                                                                                                                       |
+| ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Everything routes to one harness                                  | Only one CLI is installed, or the rest are `enabled: false`. `hive doctor` lists what Hive can see.                                                                                                                                                 |
+| A category always goes to the same agent                          | `soul.md` pins it. Delete that `category → harness` line to hand it back to the router's judgement.                                                                                                                                                 |
+| The setup dialog never appeared                                   | `setup.completed` is already true. **Settings → Harnesses → Re-run setup**, or `POST /api/setup/reset`.                                                                                                                                             |
+| A harness you installed stays switched off                        | It was off when setup ran, or you declined it. Turn it on in **Settings → Harnesses** — restarts won't override your choice.                                                                                                                        |
+| Routing ignores the model you expect                              | Something upstream pinned it: a `harness/provider/model` chosen in the composer wins over the router, by design.                                                                                                                                    |
+| Routing seems to fall back to keywords                            | No small model was available to route with. Name one in `routing.llm.model` — the log says so at startup.                                                                                                                                           |
+| A task hangs and then fails                                       | Its prompt matched `permission.destructiveActions`. Answer it on the **Permissions** screen; unanswered, it times out.                                                                                                                              |
+| The model picker is empty                                         | No agent CLI is on PATH and Ollama/LM Studio aren't running. `hive doctor` says which.                                                                                                                                                              |
+| The activity trail is plain text                                  | Expected for aider, Amp, goose, Crush and Copilot CLI — they emit no structured stream. See the agents table.                                                                                                                                       |
+| The activity trail is empty for a harness                         | That CLI changed its output format. `hive doctor --deep` runs one real prompt through each CLI and says which stopped parsing.                                                                                                                      |
+| "not a git repository"                                            | The scope's folder isn't a repo. Changed-file detection needs one — that's why the General workspace `git init`s itself.                                                                                                                            |
+| Ports already in use                                              | `hive stop`, or start with `-p` / `--ui-port`.                                                                                                                                                                                                      |
+| Settings look stale after editing the file                        | The config is a cached singleton. Restart the server, or edit through the Settings screen, which updates it in place.                                                                                                                               |
+| A workflow is missing from the catalog                            | The catalog defaults to **All workflows** — check the project filter chips and search box. Projectless and other-project workflows are hidden only by an active filter.                                                                             |
+| A workflow opens with an empty canvas                             | Restart `hive` (a long-running pre-fix server could autosave an empty graph; the server now refuses empty overwrites). The graph is in the database — check `docs/WORKFLOW_STUDIO_TODOS.md` if a sample looks wiped.                                |
+| `soul.md` never changes                                           | By design it only changes on approval: check the badge on **Second Brain** / the Dashboard “Needs you” card and approve proposals. ≥0.9-confidence suggestions auto-apply (`secondBrain.learning.autoApplyAboveConfidence`).                        |
+| Installed app doesn't show new features                           | It's an older packaged bundle with its own database (`%APPDATA%\Hive`) — rebuild/reinstall the installer (see [Installed desktop app](#installed-desktop-app)), or run dev `hive` from this repo. Dev and installed data do not sync automatically. |
+| Taskbar/sidebar icon is Electron's, or the sidebar logo is broken | You're on an old build. Current builds set the window/taskbar icon and use relative asset paths; rebuild/reinstall the installer (or restart dev `hive` on current code).                                                                           |
+| `hive` UI looks stale after changes                               | A previously started server/Vite is still serving old code (and can accept writes old code shouldn't). Restart `hive`; if it persists, delete `packages/client/node_modules/.vite` and restart.                                                     |
 
 ## Project
 
