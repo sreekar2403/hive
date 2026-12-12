@@ -41,7 +41,7 @@ export const HARNESS_PROFILES: Record<string, HarnessProfile> = {
       "research and codebase exploration",
     ],
     limits: [
-      "resolves its workspace independently of the spawn directory, so it must be given --dir",
+      "opencode v2 dropped --pure/--dir; it resolves the workspace from the directory Hive spawns it in",
     ],
     structuredEvents: true,
     modelSelectable: true,

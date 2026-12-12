@@ -1,7 +1,23 @@
 import type { HiveEdge, HiveNode } from "./types";
 
-const COLUMN_GAP = 280;
-const ROW_GAP = 130;
+const COLUMN_GAP = 340;
+const ROW_GAP = 260;
+
+/**
+ * Cards grew to ~280px wide during the builder restructure, so graphs laid
+ * out at the old 240px spacing now overlap. Detect that packing and let
+ * hydration re-run the layered layout instead of rendering a pile.
+ */
+export function needsRelayout(nodes: HiveNode[]): boolean {
+  for (let i = 0; i < nodes.length; i++) {
+    for (let j = i + 1; j < nodes.length; j++) {
+      const a = nodes[i].position;
+      const b = nodes[j].position;
+      if (Math.abs(a.x - b.x) < 300 && Math.abs(a.y - b.y) < 200) return true;
+    }
+  }
+  return false;
+}
 
 /**
  * A small layered (Sugiyama-style) auto-layout, hand-rolled so we don't add

@@ -83,3 +83,52 @@ jobs:
         run: pnpm exec vitest run
         env:
           CI: "true"
+
+  # The installer.
+  #
+  # It is the deliverable — "install Hive like a normal application" — and
+  # building it is the only way to know the packaging works: the app
+  # carries a compiled server and a node_modules tree electron-builder has
+  # to collect correctly, and both of those can be wrong in ways no unit
+  # test sees. The installer is uploaded so a person can install it.
+  desktop:
+    name: installer (windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.12.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      # better-sqlite3 has no prebuild for this platform and compiles from
+      # source, using whatever node-gyp pnpm vendors. The windows runner
+      # image now ships Visual Studio 18, which node-gyp 10 does not
+      # recognise — it reports `unknown version "undefined"` and then that
+      # it cannot find any VS at all, and `pnpm install` fails before a
+      # single test runs. A current node-gyp knows the new layout.
+      - name: Use a node-gyp that knows this runner's Visual Studio
+        shell: pwsh
+        run: |
+          npm install -g node-gyp@latest
+          $gyp = Join-Path (npm root -g) "node-gyp/bin/node-gyp.js"
+          "npm_config_node_gyp=$gyp" >> $env:GITHUB_ENV
+      - run: pnpm install --frozen-lockfile
+      - name: Build the server
+        run: pnpm --filter @hive/server exec tsc --build
+      - name: Build the client
+        run: pnpm --filter @hive/client run build
+      - name: Compile the desktop shell
+        run: pnpm --filter @hive/client run electron:compile
+      - name: Stage the app
+        run: pnpm --filter @hive/client run stage
+      - name: Build the installer
+        run: >-
+          pnpm --filter @hive/client exec electron-builder --projectDir .stage-app
+          --win nsis
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hive-installer
+          path: packages/client/release/*.exe

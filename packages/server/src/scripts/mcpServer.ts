@@ -23,6 +23,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { loadConfig, resetConfigCache } from "../config";
 import { registerHarnesses } from "../registerHarnesses";
+import { isAllowedRoot } from "./mcpRoots";
 
 const ROOT = path.resolve(__dirname, "..", "..", "..", "..");
 const TSX = path.join(ROOT, "node_modules", "tsx", "dist", "cli.mjs");
@@ -203,19 +204,19 @@ function resolveCwd(requested: string | undefined): string | null {
   return target;
 }
 
-/** Whether `target` is `root` itself or somewhere underneath it. */
-function isWithin(target: string, root: string): boolean {
-  const rel = path.relative(root, target);
-  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
-}
-
-/** `null` roots (the config default) means unrestricted. */
-function isAllowedRoot(target: string, roots: string[]): boolean {
-  if (roots.length === 0) return true;
-  return roots.some((root) => isWithin(target, path.resolve(root)));
-}
-
 async function main(): Promise<void> {
+  // Deny-by-default (see mcpRoots.ts): warn once on stderr — stdout is
+  // JSON-RPC here — when hive_run would currently refuse every repo.
+  try {
+    if (freshConfig().mcp.allowedRoots.length === 0) {
+      console.error(
+        "hive mcp: mcp.allowedRoots is empty in hive.config.json, so hive_run is denied for every repo. " +
+          "Add the absolute path of each repo it may target to mcp.allowedRoots to enable it.",
+      );
+    }
+  } catch {
+    // A config that fails to load surfaces properly on the first tool call.
+  }
   const server = new McpServer({ name: "hive", version: "0.1.0" });
 
   server.registerTool(
@@ -288,7 +289,9 @@ async function main(): Promise<void> {
       const { allowedRoots } = freshConfig().mcp;
       if (!isAllowedRoot(target, allowedRoots)) {
         return textResult(
-          `"${target}" is outside mcp.allowedRoots in hive.config.json. Add it there to let hive_run target this repo.`,
+          allowedRoots.length === 0
+            ? `"${target}" cannot be targeted: mcp.allowedRoots is empty in hive.config.json, so hive_run denies every repo by default. Add the absolute path of this repo to mcp.allowedRoots to let hive_run target it.`
+            : `"${target}" is outside mcp.allowedRoots in hive.config.json. Add it there to let hive_run target this repo.`,
           true,
         );
       }

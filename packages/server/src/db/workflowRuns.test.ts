@@ -40,15 +40,50 @@ describe("workflow run persistence", () => {
     expect(listWorkflowRuns("w1").map((r) => r.id)).toContain(run.id);
   });
 
-  it("marks interrupted runs failed on boot", () => {
-    const run = createWorkflowRun({
+  it("marks only mid-step runs failed on boot — waiting approvals stay resumable", () => {
+    const midStep = createWorkflowRun({
       workflowId: "w1",
       projectId: null,
       trigger: "schedule",
     });
-    updateWorkflowRun(run.id, { status: "waiting_approval" });
-    expect(markInterruptedRuns()).toBeGreaterThanOrEqual(1);
-    expect(getWorkflowRun(run.id)?.status).toBe("failed");
-    expect(getWorkflowRun(run.id)?.error).toMatch(/restarted/i);
+    updateWorkflowRun(midStep.id, { status: "running" });
+    const waiting = createWorkflowRun({
+      workflowId: "w1",
+      projectId: null,
+      trigger: "manual",
+    });
+    updateWorkflowRun(waiting.id, { status: "waiting_approval" });
+
+    markInterruptedRuns();
+
+    expect(getWorkflowRun(midStep.id)?.status).toBe("failed");
+    expect(getWorkflowRun(midStep.id)?.error).toMatch(/restarted/i);
+    // The approval was open when the process died — the run must keep that
+    // state so boot can re-open the wait instead of burying it as failed.
+    expect(getWorkflowRun(waiting.id)?.status).toBe("waiting_approval");
+  });
+
+  it("keeps one step row per node when a step is re-entered", () => {
+    const run = createWorkflowRun({
+      workflowId: "w2",
+      projectId: null,
+      trigger: "manual",
+    });
+    const first = recordWorkflowStep({
+      runId: run.id,
+      nodeId: "n1",
+      nodeType: "approval",
+    });
+    updateWorkflowStep(first.id, { status: "waiting_approval" });
+
+    // A resumed run walks back into the same node; the history must not
+    // gain a duplicate row for it.
+    const again = recordWorkflowStep({
+      runId: run.id,
+      nodeId: "n1",
+      nodeType: "approval",
+    });
+    expect(again.id).toBe(first.id);
+    expect(getWorkflowRun(run.id)?.steps).toHaveLength(1);
   });
 });

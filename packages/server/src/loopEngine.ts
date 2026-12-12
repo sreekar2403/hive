@@ -85,6 +85,7 @@ export class LoopEngine {
       error: null,
       sessionId: null,
       sessionHarness: null,
+      currentHarness: null,
     };
   }
 
@@ -103,6 +104,7 @@ export class LoopEngine {
       previousOutput: null,
       sessionId: null,
       sessionHarness: null,
+      currentHarness: null,
     };
     return this.state;
   }
@@ -240,6 +242,12 @@ export class LoopEngine {
       // it. Only a run that named its session counts — a later iteration
       // that reports nothing must not clobber an earlier capture with a
       // blank, nor attribute it to a harness that never produced it.
+      // Record who actually ran this iteration even when it reports no
+      // native session id — callers (e.g. the staged pipeline's independent
+      // judge) need the acting harness, not just the resumable-session one.
+      // Deliberately separate from the sessionId/sessionHarness pairing
+      // below, which a later no-session iteration must not clobber.
+      this.state.currentHarness = decision.harness;
       if (result.sessionId) {
         this.state.sessionId = result.sessionId;
         this.state.sessionHarness = decision.harness;

@@ -39,16 +39,30 @@ export class OpenCodeHarness implements Harness {
     // watches the tool-call stream and stops the agent on a destructive
     // command itself (permissions.ts + runtimeGuard.ts), and asks a human
     // through the UI, where there is somebody who can actually answer.
-    const args = ["run", "--pure", "--auto", "--format", "json", "--thinking"];
-
-    // opencode runs a local server of its own and resolves the workspace
-    // itself, so inheriting the spawn cwd is not enough — without --dir it
-    // happily works in the wrong directory and reports the project's files
-    // as missing.
-    if (options?.cwd) args.push("--dir", options.cwd);
+    // opencode v2 removed both `--pure` and `--dir` (verified against
+    // `opencode run --help` on v2.5.1: unknown flags are a hard error, which
+    // `hive doctor --deep` exists to catch). The workspace is now resolved
+    // from the spawn directory, which runner.ts sets from `options.cwd`;
+    // the v2 `--worktree` flag is deliberately unused because Hive owns
+    // worktree lifecycle itself (branches.ts).
+    const args = ["run", "--auto", "--format", "json", "--thinking"];
 
     const model = options?.model || this._model;
-    if (model) args.push("--model", model);
+    if (model) {
+      // opencode v2 addresses models as `provider/model` only; a bare name
+      // (the old seeded default was "claude-sonnet-4") is a hard CLI error:
+      // "Invalid model reference". Routing/catalogue ids always contain the
+      // slash, so a bare value can only be a stale default or a guess —
+      // drop it and let opencode use its own configured default instead of
+      // failing the whole run.
+      if (model.includes("/")) {
+        args.push("--model", model);
+      } else {
+        console.warn(
+          `[harness] opencode: ignoring invalid model reference "${model}" (expected provider/model); using opencode's configured default.`,
+        );
+      }
+    }
     if (options?.agent) args.push("--agent", options.agent);
 
     // Resume the chat's native session when asked (`-s` is the short

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { autoLayout } from "./autoLayout";
+import { autoLayout, needsRelayout } from "./autoLayout";
 import type { HiveEdge, HiveNode } from "./types";
 
 /** Shape of a server-drafted graph (see POST /api/workflows/generate). */
@@ -48,5 +48,13 @@ describe("autoLayout apply contract", () => {
 
   it("leaves an empty graph alone", () => {
     expect(autoLayout([], [])).toEqual([]);
+  });
+
+  it("flags graphs packed tighter than the card width", () => {
+    const { nodes } = serverGraph();
+    // serverGraph uses the old 280px spacing.
+    expect(needsRelayout(nodes)).toBe(true);
+    const laid = autoLayout(nodes, []);
+    expect(needsRelayout(laid)).toBe(false);
   });
 });

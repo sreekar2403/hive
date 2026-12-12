@@ -17,6 +17,10 @@ export default defineConfig({
           include: [
             "packages/server/src/**/*.test.ts",
             "packages/shared/src/**/*.test.ts",
+            // The launcher's decisions about ports and about which
+            // processes are its own live in bin/lib, apart from the script,
+            // so they can be tested without starting anything.
+            "bin/**/*.test.js",
           ],
           // Server tests exercise code with multi-second legitimate
           // timeouts (the Ollama/LM Studio probes abort at 5s each, and
@@ -33,6 +37,20 @@ export default defineConfig({
           include: [
             "packages/client/src/**/*.test.ts",
             "packages/client/src/**/*.test.tsx",
+          ],
+        },
+      },
+      {
+        // The desktop shell's own modules run in the main process, not in
+        // a browser: they spawn processes and talk to Node directly.
+        test: {
+          name: "electron",
+          environment: "node",
+          include: [
+            "packages/client/electron/**/*.test.ts",
+            // The packaging script decides what the installed app
+            // carries; it runs in Node too.
+            "packages/client/scripts/**/*.test.ts",
           ],
         },
       },

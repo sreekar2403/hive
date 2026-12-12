@@ -36,7 +36,7 @@ export type HiveNodeKind =
   | "notify"
   | "vectorSearch";
 
-export type NodeStatus = "idle" | "running" | "ok" | "failed";
+export type NodeStatus = "idle" | "running" | "ok" | "failed" | "waiting";
 
 export type TriggerKind = "manual" | "cron" | "webhook" | "file-change";
 export type HarnessKind =
@@ -55,9 +55,34 @@ export type HarnessKind =
 export type WaitPolicy = "all" | "any" | "first";
 export type ToolKind = "shell" | "git" | "http";
 
+/**
+ * Display-only overlay describing a node's most recent step in the latest
+ * run. Attached by the builder when rendering the canvas; stripped again
+ * by `sanitizeNodes` so it never persists into the saved graph.
+ */
+export interface NodeRuntimeInfo {
+  status: NodeStatus;
+  stepStatus: string;
+  durationMs: number | null;
+  outputPreview: string;
+  errorPreview: string;
+  startedAt: number;
+  finishedAt: number | null;
+}
+
+/** Display-only validation issues attached to a node (see validate.ts). */
+export interface NodeIssueInfo {
+  severity: "error" | "warning";
+  message: string;
+}
+
 export interface BaseNodeData extends Record<string, unknown> {
   label: string;
   status?: NodeStatus;
+  /** Transient last-run overlay — never saved. */
+  runtime?: NodeRuntimeInfo;
+  /** Transient validation overlay — never saved. */
+  issues?: NodeIssueInfo[];
 }
 
 export interface TriggerNodeData extends BaseNodeData {

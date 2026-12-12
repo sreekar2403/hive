@@ -1,0 +1,101 @@
+{
+  "name": "YT Daily — Research → Build → Approve → Upload",
+  "projectPath": "C:\\Users\\SREEKAR\\reels",
+  "schedule": {
+    "name": "YT Daily 09:00",
+    "cron_expression": "0 9 * * *",
+    "status": "active"
+  },
+  "notes": [
+    "Converted from the OpenCode session 'Grow AI_for_everyone with scheduled reels' (ses_dd3223fedffeohFOPOsl5NduQI).",
+    "Production runs unattended on schedule; uploading NEVER does — the Approval node parks the run until Sreekar watches the render and approves. Uploads go out private with a future publishAt via youtube-uploader/upload.mjs, exactly as in the session.",
+    "Deny at the approval node stops the run before anything uploads. A failed build/verify step also stops it.",
+    "publishAt is computed by the build step as tomorrow 14:00Z (from the brief). Approve the same day so the slot is still in the future."
+  ],
+  "nodes": [
+    {
+      "id": "trigger-daily",
+      "type": "trigger",
+      "position": { "x": 0, "y": 0 },
+      "data": {
+        "label": "Daily 09:00",
+        "triggerKind": "cron",
+        "cron": "0 9 * * *"
+      }
+    },
+    {
+      "id": "research",
+      "type": "agentTask",
+      "position": { "x": 240, "y": 0 },
+      "data": {
+        "label": "Research today's topic",
+        "harness": "opencode",
+        "model": "",
+        "prompt": "You are producing today's short for the AI_for_everyone YouTube channel (local LLM niche) in this reels workspace.\n\n1) Read youtube-uploader/schedule.json — note the titles/files already scheduled or pending so you do NOT repeat a topic.\n2) Research on the web: the latest trending local/open LLM models on Hugging Face plus notable Reddit/HF discussion. Keep any quoted user information anonymous.\n3) Pick ONE topic not already in schedule.json. Create a folder daily/<today YYYY-MM-DD>/ and write brief.md there containing: chosen topic, dated sources with URLs, 3 hook options, a beat sheet, and the target publish slot (tomorrow 14:00 UTC).\n4) Finish with a one-paragraph summary of the chosen topic and why.\n\nConstraints: do not render anything, do not modify schedule.json, do not upload anything.",
+        "retries": 0,
+        "timeoutSec": 600
+      }
+    },
+    {
+      "id": "build",
+      "type": "agentTask",
+      "position": { "x": 480, "y": 0 },
+      "data": {
+        "label": "Build + verify the reel",
+        "harness": "opencode",
+        "model": "",
+        "prompt": "Build today's reel from daily/<today>/brief.md in this workspace, following the established pipeline of the most recent finished reel project here (inspect one, e.g. qwen4-knobs, and mirror its structure):\n\n- HyperFrames vertical 1080x1920 composition, dark neon tech style.\n- Voiceover via edge-tts; word-synced captions in the BOTTOM padding band (never the middle of the screen); context segments paced slowly enough to actually explain.\n- Run hyperframes check until 0 errors; review beat snapshots visually and fix layout flaws; render the mp4 into daily/<today>/reel/renders/.\n- Verify: ffprobe format/duration, audio levels (no clipping), and a verbatim transcript word-check against the script. Write REVIEW.md beside the render with every gate result, honestly.\n- Append exactly ONE entry to youtube-uploader/schedule.json: {id: daily-<date>-<slug>, file: <absolute rendered mp4 path>, title, description, tags, publishAt: <tomorrow 14:00Z from the brief>, status: pending, note: Hive YT Daily workflow}.\n- Do NOT upload. Finish with a summary: render path, duration, and gate results.",
+        "retries": 0,
+        "timeoutSec": 1200
+      }
+    },
+    {
+      "id": "verify-dryrun",
+      "type": "tool",
+      "position": { "x": 720, "y": 0 },
+      "data": {
+        "label": "Verify upload queue (dry-run)",
+        "toolKind": "shell",
+        "command": "node youtube-uploader/upload.mjs schedule --dry-run"
+      }
+    },
+    {
+      "id": "approve-upload",
+      "type": "approval",
+      "position": { "x": 960, "y": 0 },
+      "data": {
+        "label": "Watch it, then approve upload",
+        "approver": "Sreekar",
+        "instructions": "Watch today's rendered mp4 (path in the build step output; gates are in daily/<today>/reel/REVIEW.md). Approve = upload now as private with its scheduled publishAt. Deny = stop; nothing uploads."
+      }
+    },
+    {
+      "id": "upload",
+      "type": "tool",
+      "position": { "x": 1200, "y": 0 },
+      "data": {
+        "label": "Upload (private + publishAt)",
+        "toolKind": "shell",
+        "command": "node youtube-uploader/upload.mjs schedule --limit 6"
+      }
+    },
+    {
+      "id": "done",
+      "type": "output",
+      "position": { "x": 1440, "y": 0 },
+      "data": {
+        "label": "Done",
+        "resultKey": "",
+        "message": "YT Daily finished. Last step output: {{lastOutput}}"
+      }
+    }
+  ],
+  "edges": [
+    { "id": "e1", "source": "trigger-daily", "target": "research" },
+    { "id": "e2", "source": "research", "target": "build" },
+    { "id": "e3", "source": "build", "target": "verify-dryrun" },
+    { "id": "e4", "source": "verify-dryrun", "target": "approve-upload" },
+    { "id": "e5", "source": "approve-upload", "target": "upload" },
+    { "id": "e6", "source": "upload", "target": "done" }
+  ]
+}

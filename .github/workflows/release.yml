@@ -4,6 +4,7 @@ on:
     tags: ["v*"]
 permissions:
   contents: write
+
 jobs:
   release:
     runs-on: ubuntu-latest
@@ -21,3 +22,76 @@ jobs:
         with:
           generate_release_notes: true
           files: release/**/*
+
+  # The installed desktop app.
+  #
+  # It is built on a Windows runner: electron-builder signs and edits the
+  # executable with a Windows tool, and the app carries native modules
+  # that have to be the ones for the platform it runs on.
+  desktop:
+    needs: release
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with: { version: 9.12.0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+
+      # better-sqlite3 compiles from source on this runner; the VS 18 in
+      # the windows image is invisible to the node-gyp pnpm vendors, so
+      # install would fail before anything runs (same fix as ci.yml).
+      - name: Use a node-gyp that knows this runner's Visual Studio
+        shell: pwsh
+        run: |
+          npm install -g node-gyp@latest
+          $gyp = Join-Path (npm root -g) "node-gyp/bin/node-gyp.js"
+          "npm_config_node_gyp=$gyp" >> $env:GITHUB_ENV
+      - run: pnpm install --frozen-lockfile
+
+      # The version comes from the tag, not from a file somebody has to
+      # remember to bump. electron-updater compares the app's own version
+      # against the release's, and a mismatch means an app that never
+      # notices an update. Bash syntax, so this step must say so — the
+      # windows default shell is pwsh, where ${GITHUB_REF_NAME#v} is not
+      # a variable and the version would come out empty.
+      - name: Work out the version
+        id: version
+        shell: bash
+        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+
+      # The app carries its own server, so the server has to be built.
+      - name: Build the server
+        run: pnpm --filter @hive/server exec tsc --build
+      - name: Build the client
+        run: pnpm --filter @hive/client run build
+      - name: Compile the desktop shell
+        run: pnpm --filter @hive/client run electron:compile
+
+      # pnpm keeps its packages in a store; electron-builder reads
+      # node_modules the way npm leaves it. The staging script builds the
+      # tree electron-builder expects, with the server and its
+      # dependencies in it.
+      - name: Stage the app
+        run: pnpm --filter @hive/client run stage
+        env:
+          HIVE_APP_VERSION: ${{ steps.version.outputs.version }}
+
+      - name: Build the installer
+        run: >-
+          pnpm --filter @hive/client exec electron-builder --projectDir .stage-app
+          --win nsis
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # `latest.yml` is what electron-updater reads. Without it the app
+      # can install an update but will never know one exists. The
+      # blockmap is what makes an update a small download instead of the
+      # whole installer again.
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            packages/client/release/*.exe
+            packages/client/release/*.blockmap
+            packages/client/release/latest*.yml
+          fail_on_unmatched_files: false

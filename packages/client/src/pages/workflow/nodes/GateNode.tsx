@@ -1,18 +1,26 @@
 import { Position, type Node, type NodeProps } from "@xyflow/react";
 import { GitBranch } from "lucide-react";
-import { NodeShell, truncate } from "./NodeShell";
+import { NodeShell } from "./NodeShell";
+import { summarizeNodeData } from "../nodeSummary";
 import type { GateNodeData } from "../types";
 
 export function GateNode({
   data,
   selected,
 }: NodeProps<Node<GateNodeData, "gate">>) {
+  const summary = summarizeNodeData("gate", data);
   return (
     <NodeShell
       icon={GitBranch}
+      eyebrow="Gate / Condition"
       title={data.label}
-      subtitle="Condition"
+      subtitle="Branch on a condition"
       status={data.status}
+      runtime={data.runtime}
+      issues={data.issues}
+      summary={summary.rows}
+      inputs={summary.inputs}
+      outputs={summary.outputs}
       selected={selected}
       handles={[
         { type: "target", position: Position.Left, id: "in" },
@@ -29,14 +37,6 @@ export function GateNode({
           style: { left: "70%" },
         },
       ]}
-    >
-      <div className="font-mono mb-2 break-all [overflow-wrap:anywhere]">
-        {data.condition ? truncate(data.condition, 60) : "No condition set"}
-      </div>
-      <div className="flex items-center justify-between text-[9px] font-mono uppercase tracking-wide text-faint">
-        <span>True</span>
-        <span>False</span>
-      </div>
-    </NodeShell>
+    />
   );
 }

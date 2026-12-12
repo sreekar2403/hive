@@ -11,21 +11,21 @@
     "opencode": {
       "enabled": false,
       "path": "opencode",
-      "defaultModel": "claude-sonnet-4",
+      "defaultModel": "",
       "args": [],
       "concurrency": 2
     },
     "claude-code": {
       "enabled": false,
       "path": "claude",
-      "defaultModel": "claude-sonnet-4",
+      "defaultModel": "sonnet",
       "args": [],
       "concurrency": 2
     },
     "pi": {
       "enabled": false,
       "path": "pi",
-      "defaultModel": "claude-sonnet-4",
+      "defaultModel": "",
       "args": [],
       "concurrency": 2
     },

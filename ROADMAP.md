@@ -12,6 +12,7 @@ these are the problems Hive is working toward, not a release calendar.
   gVisor sandbox per worktree is the next step for bounding blast radius.
 - **Scoped tokens** — done (S2). `server.tokenScopes` and `mcp.allowedRoots`
   let an MCP client be narrowed to the repos you actually want reachable.
+  `allowedRoots` is deny-by-default: an empty list refuses every repo.
 - **Fan-out review/revert** — done (F3b). Parallel sub-agents run in their own
   worktrees and branches, and branches merge back one at a time; the first
   conflict aborts rather than resolving for you.

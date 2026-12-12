@@ -21,7 +21,22 @@ import { SecondBrain } from "./secondBrain";
 import { keywords } from "./secondBrain/categorize";
 import { createHarnessSynthesizer } from "./secondBrain/synthesizer";
 import { effectiveAgentLimit } from "./capacity";
-import { runPipeline, type StageName } from "./pipeline";
+import {
+  runPipeline,
+  detectTestCommand,
+  declaredVerificationCommands,
+  type StageName,
+} from "./pipeline";
+import {
+  appendCanonEvent,
+  createCanonApproval,
+  createCanonTask,
+  recordCanonVerification,
+  transitionCanonTask,
+  type ApprovalMode,
+  type JudgeVerdict,
+  type MechanicalVerdict,
+} from "./db/canonicalTasks";
 import { runGit } from "./branches";
 import { briefingFor as mailBriefingFor } from "./agentMail";
 import { currentBranch } from "./gitUtils";
@@ -237,6 +252,62 @@ export class ConcurrencyGate {
       this.waiting.shift()?.();
     }
   }
+}
+
+/**
+ * Harnesses that can never be the staged pipeline's independent judge.
+ * The direct local-model harnesses produce text only — no repo tools — so
+ * they may advise (planning, classification, text review) but must never be
+ * the sole reviewer of a code change (HIVE_V2_PLAN.md D13).
+ */
+export const JUDGE_EXCLUDED_HARNESSES: ReadonlySet<string> = new Set([
+  "ollama-direct",
+  "lmstudio-direct",
+]);
+
+/**
+ * Picks the staged pipeline's independent judge: the first available harness
+ * that is not the implementer and not judge-excluded. Deterministic on
+ * purpose — registration order is the preference order, and an explainable
+ * pick beats spending a routing call (and its unpredictability) on review.
+ * Returns null when no independent judge exists (e.g. only the implementer
+ * is installed); the pipeline then keeps its heuristic verdict and must not
+ * pretend a self-review was independent.
+ */
+export function pickJudgeHarness(
+  available: string[],
+  implementer: string | null,
+): string | null {
+  return (
+    available.find(
+      (id) => id !== implementer && !JUDGE_EXCLUDED_HARNESSES.has(id),
+    ) ?? null
+  );
+}
+
+/**
+ * Parses a judge's verdict from its output text. Scans for the first line
+ * that *starts* with APPROVE or REQUEST_CHANGES rather than requiring it to
+ * be the very first line: real judge CLIs routinely emit a preamble message
+ * ("I'm using the code-review skill…") before the verdict message, and the
+ * runner concatenates all agent text. Anchoring to line-start keeps prose
+ * like "I would not APPROVE this" from counting as a verdict. Returns null
+ * when no line carries a verdict — the caller then keeps the heuristic
+ * verdict standing instead of inventing an independent one.
+ */
+export function parseJudgeVerdict(
+  text: string,
+): { approved: boolean; reason: string } | null {
+  for (const line of text.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (/^REQUEST_CHANGES\b/i.test(trimmed)) {
+      return { approved: false, reason: text.slice(0, 400) };
+    }
+    if (/^APPROVE\b/i.test(trimmed)) {
+      return { approved: true, reason: text.slice(0, 400) };
+    }
+  }
+  return null;
 }
 
 export class Orchestrator {
@@ -1312,6 +1383,45 @@ ${briefing.text}`
     const cwd = context.cwd ?? process.cwd();
     const pipelineConfig = this.config.loop.pipeline;
 
+    // The harness that actually ran the most recent implement stage. The
+    // judge below must be a *different* harness — a self-review is not an
+    // independent verdict (HIVE_V2_PLAN.md §5). Captured from LoopState's
+    // currentHarness, which is set whether or not the CLI reported a
+    // native session id.
+    let implementHarness: string | null = null;
+
+    // Canonical record of this staged run (HIVE_V2_PLAN.md §3/D8): persisted
+    // alongside the legacy task so the verification tier and stage events
+    // survive a restart and can seed routing learning. Best-effort by
+    // design — bookkeeping must never fail a task it only observes.
+    let canonTaskId: string | null = null;
+    let judgeVerdict: JudgeVerdict = { state: "none" };
+    const recordCanon = (label: string, fn: () => void): void => {
+      try {
+        fn();
+      } catch (err) {
+        log("warn", "canonical", `Could not record ${label}`, {
+          taskId: task.id,
+          projectId: task.projectId,
+          context: {
+            error: err instanceof Error ? err.message : String(err),
+          },
+        });
+      }
+    };
+    const approvalMode: ApprovalMode = pipelineConfig.approvalMode ?? "manual";
+    recordCanon("canonical task creation", () => {
+      const canon = createCanonTask({
+        sessionId: task.sessionId,
+        projectId: task.projectId,
+        repoPath: cwd,
+        prompt: task.prompt,
+        approvalMode,
+      });
+      canonTaskId = canon.id;
+      transitionCanonTask(canon.id, "planning");
+    });
+
     const runStage = async (input: {
       stage: StageName;
       prompt: string;
@@ -1394,6 +1504,10 @@ ${briefing.text}`
       }
 
       endSpan(stageSpan, state.success ? "ok" : "failed");
+      if (input.stage === "implement") {
+        implementHarness =
+          state.currentHarness ?? state.sessionHarness ?? implementHarness;
+      }
       // Same write-back as the direct path: the chat's live session is
       // whatever the last stage ran in.
       if (state.sessionId && state.sessionHarness) {
@@ -1415,11 +1529,112 @@ ${briefing.text}`
       };
     };
 
+    // Independent judge for the review stage (HIVE_V2_PLAN.md §5): a
+    // different harness than the implementer, pinned for this run, with no
+    // conversation history, resume session, briefing or routing hints — a
+    // fresh context is the point. Returning null (no eligible judge, judge
+    // run failed, or unparseable verdict) leaves the pipeline's heuristic
+    // verdict standing, per pipeline.ts; it never fabricates independence.
+    const judge = async (input: {
+      prompt: string;
+      diff: string;
+      output: string;
+    }): Promise<{ approved: boolean; reason: string } | null> => {
+      const available = [...this.harnesses.keys()].filter((id) =>
+        harnessEnabled(this.config, id),
+      );
+      const judgeHarness = pickJudgeHarness(available, implementHarness);
+      if (!judgeHarness) return null;
+
+      this.setPhase(task, Orchestrator.STAGE_PHASES.review);
+      const judgeSpan = startSpan(
+        task.id,
+        `Stage: review (independent: ${judgeHarness})`,
+        "iteration",
+        rootSpan,
+        { stage: "review", judgeHarness },
+      );
+
+      const judgePrompt = [
+        "Review the change made for this task. Do not edit files.",
+        "Answer with APPROVE or REQUEST_CHANGES on the first line, then why.",
+        "",
+        "Task:",
+        input.prompt,
+        "",
+        "Implementer's summary:",
+        input.output.slice(0, 4000),
+        "",
+        "Diff:",
+        input.diff.slice(0, 8000),
+      ].join("\n");
+
+      const engine = new LoopEngine(this.config, this.harnesses, this.router);
+      engine.start(judgePrompt);
+      let lastOutput = "";
+      const state = await engine.run(
+        async (_iteration, output) => {
+          lastOutput = output;
+        },
+        task.id,
+        judgeSpan,
+        task.projectId,
+        {
+          cwd,
+          harness: judgeHarness,
+          onEvent: (harnessEvent) => {
+            task.events.push(harnessEvent);
+            if (task.events.length > MAX_TASK_EVENTS) {
+              task.events.splice(0, task.events.length - MAX_TASK_EVENTS);
+            }
+            broadcast("agent:activity", {
+              taskId: task.id,
+              sessionId: task.sessionId,
+              projectId: task.projectId,
+              harness: judgeHarness,
+              event: harnessEvent,
+            });
+          },
+        },
+      );
+
+      if (this.config.budget?.enabled && task.projectId && state.usage) {
+        this.budgetManager.recordSpend(
+          task.projectId,
+          state.usage.totalTokens ?? 0,
+          state.usage.costUsd ?? 0,
+        );
+      }
+      endSpan(judgeSpan, state.success ? "ok" : "failed");
+      if (!state.success) return null;
+
+      const verdict = parseJudgeVerdict(lastOutput ?? "");
+      if (!verdict) return null;
+      judgeVerdict = {
+        state: verdict.approved ? "pass" : "fail",
+        harness: judgeHarness,
+        reason: verdict.reason,
+      };
+      return verdict;
+    };
+
+    recordCanon("canonical running transition", () => {
+      if (!canonTaskId) return;
+      transitionCanonTask(canonTaskId, "ready");
+      transitionCanonTask(canonTaskId, "running");
+    });
+
+    // Project-declared mechanical checks (`.hive/verification.json`) win
+    // over the configured/detected single test command (plan D11).
+    const declaredChecks = declaredVerificationCommands(cwd);
+
     const result = await runPipeline(task.prompt, runStage, {
       cwd,
       plan: pipelineConfig.plan,
       maxRepairs: pipelineConfig.maxRepairs,
       testCommand: pipelineConfig.testCommand || undefined,
+      testCommands: declaredChecks.length ? declaredChecks : undefined,
+      judge,
       onStage: (stage, phase, stageResult) => {
         if (phase !== "end" || !stageResult) return;
         log(
@@ -1428,7 +1643,66 @@ ${briefing.text}`
           `${stage}: ${stageResult.reason}`,
           { taskId: task.id, projectId: task.projectId },
         );
+        recordCanon(`stage event ${stage}`, () => {
+          if (!canonTaskId) return;
+          appendCanonEvent(canonTaskId, {
+            type: `stage.${stage}`,
+            payload: {
+              verdict: stageResult.verdict,
+              reason: stageResult.reason,
+            },
+          });
+        });
       },
+    });
+
+    // Canonical verification (plan §5/D10): mechanical layer from the test
+    // stage (skipped ⇒ "none", which caps the tier at reviewed), judge layer
+    // from the independent verdict captured above, human layer still pending
+    // on this legacy path — so the tier honestly tops out at "reviewed"
+    // until a human acceptance action is wired to the canonical record.
+    recordCanon("canonical verification", () => {
+      if (!canonTaskId) return;
+      transitionCanonTask(canonTaskId, "verifying");
+      const testStage = result.stages.find((s) => s.stage === "test");
+      const mechanical: MechanicalVerdict =
+        testStage?.verdict === "passed" || testStage?.verdict === "failed"
+          ? {
+              state: testStage.verdict === "passed" ? "pass" : "fail",
+              checks: testStage.checks?.length
+                ? testStage.checks
+                : [
+                    {
+                      command:
+                        pipelineConfig.testCommand ||
+                        detectTestCommand(cwd) ||
+                        "(detected test command)",
+                      exitCode: testStage.verdict === "passed" ? 0 : 1,
+                      outputTail: (testStage.output ?? "").slice(-2000),
+                    },
+                  ],
+            }
+          : { state: "none" };
+      recordCanonVerification(canonTaskId, {
+        mechanical,
+        judge: judgeVerdict,
+        human: { state: "pending" },
+      });
+      // Diff-acceptance gate (plan D9): pending for a human in manual mode,
+      // auto-decided in auto-approve mode. Either way the human layer stays
+      // "pending" here — auto-approval caps the tier at Reviewed (D10) and
+      // is never recorded as human acceptance.
+      if (result.success) {
+        createCanonApproval(canonTaskId, {
+          gate: "diff-acceptance",
+          mode: approvalMode,
+          detail: "Accept the staged diff",
+        });
+      }
+      transitionCanonTask(
+        canonTaskId,
+        result.success ? "review_required" : "failed",
+      );
     });
 
     task.status = result.success ? "completed" : "failed";

@@ -1,5 +1,5 @@
-import * as path from "path";
 import * as fs from "fs";
+import { configFilePath as resolveConfigPath } from "./dataPaths";
 
 /**
  * Every CLI Hive knows how to drive. Adding one here is the type-level half
@@ -311,6 +311,14 @@ export interface Config {
       maxRepairs: number;
       /** Overrides test-command detection; empty means detect. */
       testCommand: string;
+      /**
+       * Who accepts a staged run's diff. "manual" waits for a human
+       * (the only mode that can reach the Verified tier); "auto-approve"
+       * lets internal steps proceed without clicks and caps the tier at
+       * Reviewed. External gates (push/PR/merge/publish) are manual in
+       * both modes. See HIVE_V2_PLAN.md D9/D10.
+       */
+      approvalMode: "manual" | "auto-approve";
     };
     /**
      * Sub-agent fan-out: one request split across several agents that run
@@ -411,15 +419,16 @@ export interface Config {
   mcp: {
     /**
      * Absolute paths `hive mcp`'s `hive_run` tool may target, each also
-     * covering its subdirectories. Empty means unrestricted, for backward
-     * compatibility with existing setups.
+     * covering its subdirectories. Empty means **deny-all**: `hive_run`
+     * refuses every repo until at least one root is listed here.
      *
      * This is the only guard between an MCP client and every git repo on
      * the machine: the client is itself an LLM, and one that reads
      * prompt-injected repo content can be talked into calling `hive_run`
      * with an arbitrary `cwd` and `yes: true` (which disables the
-     * destructive-command approval gate). Set this once `hive mcp` is
-     * exposed to a client you don't fully trust.
+     * destructive-command approval gate). Set this before `hive mcp` is
+     * exposed to any client you don't fully trust — which is to say,
+     * before first use.
      */
     allowedRoots: string[];
   };
@@ -452,8 +461,7 @@ export function loadConfig(configPath?: string): Config {
 
   const config = createDefaultConfig();
 
-  const configFilePath =
-    configPath || path.join(process.cwd(), "hive.config.json");
+  const configFilePath = resolveConfigPath(configPath);
   let foundFile = false;
   try {
     if (fs.existsSync(configFilePath)) {
@@ -579,7 +587,7 @@ function startConfigWatch(configFilePath: string): void {
 
 /** Resolves the on-disk path hive.config.json is read from and saved to. */
 export function getConfigPath(configPath?: string): string {
-  return configPath || path.join(process.cwd(), "hive.config.json");
+  return resolveConfigPath(configPath);
 }
 
 /**
@@ -730,21 +738,25 @@ export function createDefaultConfig(): Config {
       opencode: {
         enabled: false,
         path: "opencode",
-        defaultModel: "claude-sonnet-4",
+        // Empty = opencode's own configured default. A bare model name is
+        // not a valid opencode v2 reference (it wants provider/model).
+        defaultModel: "",
         args: [],
         concurrency: 2,
       },
       "claude-code": {
         enabled: false,
         path: "claude",
-        defaultModel: "claude-sonnet-4",
+        // Claude Code's documented alias; full ids also work via Settings.
+        defaultModel: "sonnet",
         args: [],
         concurrency: 2,
       },
       pi: {
         enabled: false,
         path: "pi",
-        defaultModel: "claude-sonnet-4",
+        // Empty = pi's own configured default (pi also wants provider/model).
+        defaultModel: "",
         args: [],
         concurrency: 2,
       },
@@ -872,6 +884,7 @@ export function createDefaultConfig(): Config {
         plan: true,
         maxRepairs: 2,
         testCommand: "",
+        approvalMode: "manual",
       },
       fanout: {
         enabled: true,

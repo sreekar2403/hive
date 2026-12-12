@@ -4,15 +4,15 @@ import {
   Building2,
   FolderGit2,
   GitCompare,
+  GitBranch,
   MessageSquare,
-  Sparkles,
+  ShieldCheck,
 } from "lucide-react";
 import {
   Badge,
   Card,
   CardHeader,
   EmptyState,
-  PageHeader,
   StatusDot,
 } from "../components/ui";
 import { API, subscribeToEvents } from "../lib/api";
@@ -23,8 +23,15 @@ import type { KanbanTask } from "./kanban/types";
 import { formatRelativeTime } from "./memory/format";
 import { useActivityStats } from "./dashboard/useActivityStats";
 import { ActivityHeatmap } from "./dashboard/ActivityHeatmap";
-import { GrowthPanel } from "./dashboard/GrowthPanel";
-import { SecondBrainPromo } from "./dashboard/SecondBrainPromo";
+
+/**
+ * Project home — the page Hive opens on.
+ *
+ * Deliberately project-first (HIVE_V2_PLAN.md §9): which repo am I in, what
+ * is running there, what needs my review, and how do I start work. The
+ * activity heatmap is demoted to a strip at the bottom; it used to be the
+ * hero, above the actual work.
+ */
 
 interface AgentSnapshot {
   id: string;
@@ -49,31 +56,70 @@ interface HarnessProbe {
   version: string | null;
 }
 
-type Scope = "project" | "all";
-type Tab = "activity" | "growth";
+interface CanonTaskItem {
+  id: string;
+  prompt: string;
+  status: string;
+  latest_tier: string | null;
+  updated_at: number;
+}
+
+const TIER_TONE: Record<string, "ok" | "accent" | "neutral" | "danger"> = {
+  verified: "ok",
+  reviewed: "accent",
+  unverified: "neutral",
+  failed: "danger",
+};
+
+const CANON_STATUS_TONE: Record<
+  string,
+  "ok" | "accent" | "info" | "warn" | "neutral" | "danger"
+> = {
+  created: "neutral",
+  planning: "neutral",
+  ready: "neutral",
+  running: "accent",
+  verifying: "info",
+  retrying: "warn",
+  review_required: "warn",
+  approved: "ok",
+  delivered: "ok",
+  failed: "danger",
+  cancelled: "neutral",
+  blocked: "danger",
+};
+
+const startTaskClass =
+  "inline-flex items-center justify-center gap-2 h-9 px-3.5 rounded-md border border-transparent bg-accent text-accent-fg text-sm font-medium transition-colors hover:bg-accent-hover";
 
 export function Dashboard() {
-  const { activeProject, activeProjectId } = useProjects();
+  const {
+    projects,
+    repositories,
+    activeProject,
+    activeProjectId,
+    isGeneralWorkspace,
+    setActiveProjectId,
+  } = useProjects();
   const [agents, setAgents] = useState<AgentSnapshot[]>([]);
   const [git, setGit] = useState<GitStatus | null>(null);
   const [harnesses, setHarnesses] = useState<HarnessProbe[]>([]);
   const [recent, setRecent] = useState<KanbanTask[]>([]);
+  const [canonTasks, setCanonTasks] = useState<CanonTaskItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [scope, setScope] = useState<Scope>("project");
-  const [tab, setTab] = useState<Tab>("activity");
-  const [brainEnabled, setBrainEnabled] = useState<boolean | null>(null);
 
-  const statsProjectId = scope === "all" ? null : activeProjectId;
-  const {
-    stats,
-    loading: statsLoading,
-    error: statsError,
-  } = useActivityStats(statsProjectId, Boolean(activeProject));
+  const statsProjectId = isGeneralWorkspace ? null : activeProjectId;
+  const { stats } = useActivityStats(statsProjectId, Boolean(activeProject));
 
   const load = useCallback(async () => {
     // Each panel degrades on its own — one missing endpoint shouldn't
-    // blank the whole dashboard.
-    const [agentsRes, gitRes, harnessRes, tasksRes, settingsRes] =
+    // blank the whole home page.
+    const canonPath = isGeneralWorkspace
+      ? "/api/canonical/tasks?limit=20"
+      : activeProjectId
+        ? `/api/canonical/tasks?projectId=${encodeURIComponent(activeProjectId)}&limit=20`
+        : null;
+    const [agentsRes, gitRes, harnessRes, tasksRes, canonRes] =
       await Promise.allSettled([
         API.get<{ agents: AgentSnapshot[] }>("/api/agents"),
         activeProjectId
@@ -85,7 +131,9 @@ export function Dashboard() {
               `/api/tasks?projectId=${encodeURIComponent(activeProjectId)}&limit=20`,
             )
           : Promise.reject(new Error("no project")),
-        API.get<{ secondBrain?: { enabled?: boolean } }>("/api/settings"),
+        canonPath
+          ? API.get<{ tasks: CanonTaskItem[] }>(canonPath)
+          : Promise.reject(new Error("no project")),
       ]);
 
     setAgents(agentsRes.status === "fulfilled" ? agentsRes.value.agents : []);
@@ -97,16 +145,12 @@ export function Dashboard() {
       tasksRes.status === "fulfilled"
         ? [...tasksRes.value.tasks]
             .sort((a, b) => b.updated_at - a.updated_at)
-            .slice(0, 5)
+            .slice(0, 8)
         : [],
     );
-    setBrainEnabled(
-      settingsRes.status === "fulfilled"
-        ? (settingsRes.value.secondBrain?.enabled ?? false)
-        : null,
-    );
+    setCanonTasks(canonRes.status === "fulfilled" ? canonRes.value.tasks : []);
     setLoading(false);
-  }, [activeProjectId]);
+  }, [activeProjectId, isGeneralWorkspace]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -122,7 +166,6 @@ export function Dashboard() {
   if (!activeProject) {
     return (
       <div className="p-6 h-full flex flex-col">
-        <PageHeader eyebrow="Floor" title="Dashboard" />
         <EmptyState
           icon={<FolderGit2 />}
           title="No project yet"
@@ -135,256 +178,315 @@ export function Dashboard() {
   const uncommitted = git
     ? git.staged.length + git.unstaged.length + git.untracked.length
     : null;
-
-  const totals = stats?.totals;
-  const heroLine = totals
-    ? `Hive has been working here for ${totals.activeDays} active day${
-        totals.activeDays === 1 ? "" : "s"
-      } across ${totals.runs} run${totals.runs === 1 ? "" : "s"} — ${
-        totals.currentStreak
-      }-day streak`
-    : "Loading activity…";
+  const runningAgents = agents.filter((a) => a.taskId).length;
+  const awaitingReview = canonTasks.filter(
+    (t) => t.status === "review_required",
+  ).length;
+  const readyHarnesses = harnesses.filter((h) => h.available).length;
+  const generalProject = projects.find((p) => p.virtual);
 
   return (
-    <div className="p-6">
-      {/* Hero — observability header, Kimi-style */}
-      <div className="flex items-start justify-between gap-6 mb-5">
+    <div className="p-6 space-y-4">
+      {/* Project header */}
+      <div className="flex items-start justify-between gap-6">
         <div className="min-w-0">
-          <div className="flex items-center gap-3 mb-2">
-            <span
-              className="inline-flex size-9 items-center justify-center rounded-full bg-accent text-accent-fg"
-              aria-hidden="true"
-            >
-              <Sparkles className="size-4" />
-            </span>
-            <h1 className="text-[20px] font-semibold text-ink truncate">
-              {scope === "all" ? "Hive" : `Hive × ${activeProject.name}`}
-            </h1>
+          <p className="text-[11px] font-medium uppercase tracking-[0.08em] text-muted mb-1">
+            Project home
+          </p>
+          <h1 className="text-[20px] font-semibold text-ink truncate">
+            {activeProject.name}
+          </h1>
+          <p className="text-[12px] text-muted font-mono truncate mt-0.5">
+            {activeProject.path}
+          </p>
+          <div className="flex items-center gap-2 mt-2">
+            {activeProject.branch ? (
+              <Badge tone="neutral">
+                <GitBranch className="size-3" />
+                {activeProject.branch}
+              </Badge>
+            ) : null}
+            {activeProject.isGitRepo ? (
+              <Badge tone="ok">git repo</Badge>
+            ) : (
+              <Badge tone="warn">not a git repo</Badge>
+            )}
+            {uncommitted != null && uncommitted > 0 ? (
+              <Badge tone="warn">{uncommitted} uncommitted</Badge>
+            ) : null}
           </div>
-          <p className="text-[13px] text-muted max-w-[70ch]">{heroLine}</p>
         </div>
-        <div
-          className="inline-flex rounded-md border border-line bg-surface-2 p-0.5 shrink-0"
-          role="group"
-          aria-label="Activity scope"
-        >
-          <ScopeButton
-            active={scope === "project"}
-            onClick={() => setScope("project")}
+        <div className="flex items-center gap-2 shrink-0">
+          <Link
+            to="/git-diff"
+            className="inline-flex items-center justify-center gap-2 h-9 px-3 rounded-md border border-line bg-surface text-[13px] font-medium text-ink transition-colors hover:bg-surface-2"
           >
-            Project
-          </ScopeButton>
-          <ScopeButton active={scope === "all"} onClick={() => setScope("all")}>
-            All
-          </ScopeButton>
+            <GitCompare className="size-4" />
+            Review changes
+          </Link>
+          <Link to="/chat" className={startTaskClass}>
+            <MessageSquare className="size-4" />
+            Start a task
+          </Link>
         </div>
       </div>
 
-      {/* Closeness / Growth tabs */}
-      <div className="flex items-center gap-1 mb-3 border-b border-line">
-        <TabButton
-          active={tab === "activity"}
-          onClick={() => setTab("activity")}
-        >
-          Activity
-        </TabButton>
-        <TabButton active={tab === "growth"} onClick={() => setTab("growth")}>
-          Growth
-        </TabButton>
+      {/* Project switcher */}
+      <div
+        className="flex gap-2 overflow-x-auto pb-1"
+        role="group"
+        aria-label="Projects"
+      >
+        {repositories.map((p) => (
+          <button
+            key={p.id}
+            type="button"
+            onClick={() => setActiveProjectId(p.id)}
+            aria-pressed={p.id === activeProjectId}
+            className={cn(
+              "shrink-0 text-left rounded-md border px-3 py-2 min-w-[180px] transition-colors",
+              p.id === activeProjectId
+                ? "border-accent bg-accent-soft"
+                : "border-line bg-surface hover:bg-surface-2",
+            )}
+          >
+            <span className="flex items-center gap-1.5 text-[13px] font-medium text-ink">
+              <StatusDot tone={p.exists ? "ok" : "danger"} />
+              <span className="truncate">{p.name}</span>
+            </span>
+            <span className="block font-mono text-[11px] text-muted truncate mt-0.5">
+              {p.branch ?? (p.isGitRepo ? "no branch" : "not a git repository")}
+            </span>
+          </button>
+        ))}
+        {generalProject ? (
+          <button
+            type="button"
+            onClick={() => setActiveProjectId(generalProject.id)}
+            aria-pressed={isGeneralWorkspace}
+            className={cn(
+              "shrink-0 text-left rounded-md border px-3 py-2 min-w-[180px] transition-colors",
+              isGeneralWorkspace
+                ? "border-accent bg-accent-soft"
+                : "border-line bg-surface hover:bg-surface-2",
+            )}
+          >
+            <span className="flex items-center gap-1.5 text-[13px] font-medium text-ink">
+              <StatusDot tone="neutral" />
+              <span className="truncate">{generalProject.name}</span>
+            </span>
+            <span className="block font-mono text-[11px] text-muted truncate mt-0.5">
+              general workspace
+            </span>
+          </button>
+        ) : null}
       </div>
 
-      <Card className="mb-4">
-        {tab === "activity" ? (
-          <>
-            <p className="px-4 pt-3 text-[13px] text-muted">
-              The more you run tasks, the more you build together.
-            </p>
-            {statsLoading ? (
-              <p className="px-4 py-8 text-[13px] text-muted">Loading…</p>
-            ) : statsError || !stats ? (
-              <EmptyState
-                icon={<Building2 />}
-                title="No activity data yet"
-                description={
-                  statsError ?? "Run a task and the heatmap will light up."
-                }
-                className="py-10"
-              />
-            ) : stats.totals.runs === 0 ? (
+      {/* Operational counters */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <Stat
+          label="Agents running"
+          value={loading ? "…" : String(runningAgents)}
+        />
+        <Stat
+          label="Awaiting your review"
+          value={loading ? "…" : String(awaitingReview)}
+        />
+        <Stat
+          label="Uncommitted files"
+          value={uncommitted == null ? "—" : String(uncommitted)}
+        />
+        <Stat
+          label="Harnesses ready"
+          value={
+            harnesses.length ? `${readyHarnesses}/${harnesses.length}` : "—"
+          }
+        />
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
+        <div className="lg:col-span-2 space-y-4">
+          {/* Recent work in this project */}
+          <Card>
+            <CardHeader
+              eyebrow="This project"
+              title="Recent work"
+              actions={
+                <Link
+                  to="/kanban"
+                  className="text-[12px] text-accent hover:underline"
+                >
+                  Open board
+                </Link>
+              }
+            />
+            {loading ? (
+              <p className="px-4 py-6 text-[13px] text-muted">Loading…</p>
+            ) : recent.length === 0 ? (
               <EmptyState
                 icon={<MessageSquare />}
-                title="No runs yet"
-                description="Queue work from the board or send it straight from chat — each run adds a square here."
-                className="py-10"
+                title="No tasks in this project yet"
+                description="Send the first instruction from chat — the agent runs against this working tree."
+                className="py-8"
                 action={
-                  <Link
-                    to="/chat"
-                    className="inline-flex items-center justify-center gap-2 h-9 px-3.5 rounded-md border border-transparent bg-accent text-accent-fg text-sm font-medium transition-colors hover:bg-accent-hover"
-                  >
+                  <Link to="/chat" className={startTaskClass}>
                     <MessageSquare className="size-4" />
                     Start a task
                   </Link>
                 }
               />
             ) : (
-              <ActivityHeatmap
-                days={stats.days}
-                periodDays={stats.periodDays}
-              />
+              <ul className="divide-y divide-line">
+                {recent.map((t) => (
+                  <li key={t.id}>
+                    <Link
+                      to="/kanban"
+                      className="flex items-center gap-3 px-4 py-2.5 hover:bg-surface-2 transition-colors"
+                    >
+                      <Badge tone={STATUS_TONE[t.status]}>
+                        {STATUS_LABEL[t.status]}
+                      </Badge>
+                      <span className="min-w-0 flex-1 truncate text-[13px] text-ink">
+                        {t.title?.trim() || t.prompt}
+                      </span>
+                      <span
+                        className="font-mono text-[11px] text-muted shrink-0"
+                        data-numeric
+                      >
+                        {formatRelativeTime(t.updated_at)}
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
             )}
-          </>
-        ) : statsLoading ? (
-          <p className="px-4 py-8 text-[13px] text-muted">Loading…</p>
-        ) : statsError || !stats ? (
-          <EmptyState
-            icon={<Building2 />}
-            title="No growth data yet"
-            description={statsError ?? "Complete a few tasks to see trends."}
-            className="py-10"
-          />
-        ) : (
-          <GrowthPanel stats={stats} />
-        )}
-      </Card>
+          </Card>
 
-      <div className="mb-4">
-        <SecondBrainPromo enabled={brainEnabled} />
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <Card>
-          <CardHeader
-            eyebrow="Right now"
-            title="On the floor"
-            actions={
-              <Link
-                to="/office"
-                className="text-[12px] text-accent hover:underline"
-              >
-                Open Office
-              </Link>
-            }
-          />
-          {loading ? (
-            <p className="px-4 py-6 text-[13px] text-muted">Loading…</p>
-          ) : agents.length === 0 ? (
-            <EmptyState
-              icon={<Building2 />}
-              title="Nobody has clocked in"
-              description="Agents appear once a harness is available and a task is running."
-              className="py-8"
-              action={
-                <Link
-                  to="/chat"
-                  className="inline-flex items-center justify-center gap-2 h-9 px-3.5 rounded-md border border-transparent bg-accent text-accent-fg text-sm font-medium transition-colors hover:bg-accent-hover"
-                >
-                  <MessageSquare className="size-4" />
-                  Start a task
-                </Link>
+          {/* Canonical staged runs: verification tiers at a glance */}
+          <Card>
+            <CardHeader
+              eyebrow="Verified pipeline"
+              title="Staged runs"
+              actions={
+                <span className="text-[11px] text-muted">
+                  tiers: verified › reviewed › unverified
+                </span>
               }
             />
-          ) : (
-            <ul className="divide-y divide-line">
-              {agents.map((a) => (
-                <li key={a.id} className="flex items-center gap-3 px-4 py-2.5">
-                  <StatusDot
-                    tone={a.taskId ? "accent" : "neutral"}
-                    pulse={!!a.taskId}
-                  />
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-[13px] text-ink truncate">
-                      {a.name}
-                      <span className="font-mono text-[11px] text-muted ml-1.5">
-                        {a.harness}
-                      </span>
-                    </span>
-                    {a.taskPrompt ? (
-                      <span className="block text-[12px] text-muted truncate">
-                        {a.taskPrompt}
-                      </span>
-                    ) : null}
-                  </span>
-                  <Badge tone={a.taskId ? "accent" : "neutral"}>
-                    {a.phase}
-                  </Badge>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
-
-        <Card>
-          <CardHeader
-            eyebrow="Momentum"
-            title="Latest activity"
-            actions={
-              <Link
-                to="/kanban"
-                className="text-[12px] text-accent hover:underline"
-              >
-                Open board
-              </Link>
-            }
-          />
-          {loading ? (
-            <p className="px-4 py-6 text-[13px] text-muted">Loading…</p>
-          ) : recent.length === 0 ? (
-            <EmptyState
-              icon={<MessageSquare />}
-              title="No tasks yet"
-              description="Queue work from the board or send it straight from chat."
-              className="py-8"
-              action={
-                <Link
-                  to="/chat"
-                  className="inline-flex items-center justify-center gap-2 h-9 px-3.5 rounded-md border border-transparent bg-accent text-accent-fg text-sm font-medium transition-colors hover:bg-accent-hover"
-                >
-                  <MessageSquare className="size-4" />
-                  Start a task
-                </Link>
-              }
-            />
-          ) : (
-            <ul className="divide-y divide-line">
-              {recent.map((t) => (
-                <li key={t.id}>
-                  <Link
-                    to="/kanban"
-                    className="flex items-center gap-3 px-4 py-2.5 hover:bg-surface-2 transition-colors"
+            {loading ? (
+              <p className="px-4 py-6 text-[13px] text-muted">Loading…</p>
+            ) : canonTasks.length === 0 ? (
+              <EmptyState
+                icon={<ShieldCheck />}
+                title="No staged runs yet"
+                description="Enable the staged pipeline in Settings → Loop and runs here will carry mechanical checks, an independent review, and a verification tier."
+                className="py-8"
+              />
+            ) : (
+              <ul className="divide-y divide-line">
+                {canonTasks.slice(0, 8).map((t) => (
+                  <li
+                    key={t.id}
+                    className="flex items-center gap-3 px-4 py-2.5"
                   >
-                    <Badge tone={STATUS_TONE[t.status]}>
-                      {STATUS_LABEL[t.status]}
+                    <Badge tone={CANON_STATUS_TONE[t.status] ?? "neutral"}>
+                      {t.status.replace("_", " ")}
                     </Badge>
                     <span className="min-w-0 flex-1 truncate text-[13px] text-ink">
-                      {t.title?.trim() || t.prompt}
+                      {t.prompt}
                     </span>
+                    {t.latest_tier ? (
+                      <Badge tone={TIER_TONE[t.latest_tier] ?? "neutral"}>
+                        {t.latest_tier}
+                      </Badge>
+                    ) : null}
                     <span
                       className="font-mono text-[11px] text-muted shrink-0"
                       data-numeric
                     >
                       {formatRelativeTime(t.updated_at)}
                     </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
 
-        <Card className="lg:col-span-2">
-          <CardHeader
-            eyebrow="This project"
-            title="Working tree & harnesses"
-            actions={
-              <Link
-                to="/git-diff"
-                className="text-[12px] text-accent hover:underline"
-              >
-                Review changes
-              </Link>
-            }
-          />
-          <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-line">
+          {/* Activity, demoted: context, not the hero */}
+          {stats && stats.totals.runs > 0 ? (
+            <Card>
+              <CardHeader eyebrow="Context" title="Activity" />
+              <ActivityHeatmap
+                days={stats.days}
+                periodDays={stats.periodDays}
+              />
+            </Card>
+          ) : null}
+        </div>
+
+        <div className="space-y-4">
+          {/* Live agents */}
+          <Card>
+            <CardHeader
+              eyebrow="Right now"
+              title="On the floor"
+              actions={
+                <Link
+                  to="/office"
+                  className="text-[12px] text-accent hover:underline"
+                >
+                  Open Office
+                </Link>
+              }
+            />
+            {loading ? (
+              <p className="px-4 py-6 text-[13px] text-muted">Loading…</p>
+            ) : agents.length === 0 ? (
+              <EmptyState
+                icon={<Building2 />}
+                title="Nobody has clocked in"
+                description="Agents appear once a task is running."
+                className="py-8"
+              />
+            ) : (
+              <ul className="divide-y divide-line">
+                {agents.map((a) => (
+                  <li
+                    key={a.id}
+                    className="flex items-center gap-3 px-4 py-2.5"
+                  >
+                    <StatusDot
+                      tone={a.taskId ? "accent" : "neutral"}
+                      pulse={!!a.taskId}
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-[13px] text-ink truncate">
+                        {a.name}
+                        <span className="font-mono text-[11px] text-muted ml-1.5">
+                          {a.harness}
+                        </span>
+                      </span>
+                      {a.taskPrompt ? (
+                        <span className="block text-[12px] text-muted truncate">
+                          {a.taskPrompt}
+                        </span>
+                      ) : null}
+                    </span>
+                    <Badge tone={a.taskId ? "accent" : "neutral"}>
+                      {a.phase}
+                    </Badge>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+
+          {/* Working tree & harnesses */}
+          <Card>
+            <CardHeader
+              eyebrow="This project"
+              title="Working tree & harnesses"
+            />
             <div className="p-4 flex flex-col gap-2">
               {git ? (
                 <>
@@ -398,15 +500,8 @@ export function Dashboard() {
                     : `${activeProject.name} isn't a git repository.`}
                 </p>
               )}
-              <Link
-                to="/git-diff"
-                className="inline-flex items-center gap-1.5 text-[12px] text-accent hover:underline mt-1"
-              >
-                <GitCompare className="size-3.5" />
-                Open diff
-              </Link>
             </div>
-            <ul className="divide-y divide-line">
+            <ul className="divide-y divide-line border-t border-line">
               {harnesses.length === 0 ? (
                 <li className="px-4 py-3 text-[13px] text-muted">
                   Could not reach the server to check harnesses.
@@ -428,61 +523,23 @@ export function Dashboard() {
                 ))
               )}
             </ul>
-          </div>
-        </Card>
+          </Card>
+        </div>
       </div>
     </div>
   );
 }
 
-function ScopeButton({
-  active,
-  onClick,
-  children,
-}: {
-  active: boolean;
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
+function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={active}
-      className={cn(
-        "px-3 h-7 rounded-[5px] text-[12px] font-medium transition-colors",
-        active ? "bg-surface text-ink shadow-sm" : "text-muted hover:text-ink",
-      )}
-    >
-      {children}
-    </button>
-  );
-}
-
-function TabButton({
-  active,
-  onClick,
-  children,
-}: {
-  active: boolean;
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-selected={active}
-      role="tab"
-      className={cn(
-        "px-3.5 py-2 text-[13px] font-medium border-b-2 -mb-px transition-colors",
-        active
-          ? "border-accent text-ink"
-          : "border-transparent text-muted hover:text-ink",
-      )}
-    >
-      {children}
-    </button>
+    <div className="rounded-md border border-line bg-surface px-4 py-3">
+      <p className="text-[11px] font-medium uppercase tracking-[0.08em] text-muted">
+        {label}
+      </p>
+      <p className="text-[20px] font-semibold text-ink mt-1" data-numeric>
+        {value}
+      </p>
+    </div>
   );
 }
 

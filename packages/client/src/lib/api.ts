@@ -3,9 +3,15 @@
  * base URL and error shape are consistent everywhere (and so the Electron
  * build can point somewhere else without touching call sites).
  */
-export const API_BASE =
-  (import.meta.env?.VITE_API_BASE as string | undefined) ??
-  "http://localhost:3001";
+import { resolveApiBase } from "./apiBase";
+
+/**
+ * Where the server is.
+ *
+ * Resolved at runtime, not at build time: the server takes a free port and
+ * the client has to follow it there. See `apiBase.ts`.
+ */
+export const API_BASE = resolveApiBase();
 
 /**
  * Bearer token for a server that was started with one (`HIVE_AUTH_TOKEN`).

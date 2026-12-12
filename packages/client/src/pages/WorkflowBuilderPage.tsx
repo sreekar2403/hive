@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import {
   Background,
   BackgroundVariant,
@@ -20,9 +21,11 @@ import {
   CalendarClock,
   GitBranch,
   LayoutGrid,
+  ListChecks,
   Play,
   Plus,
   Redo2,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
   Undo2,
@@ -45,15 +48,22 @@ import { cn } from "../lib/cn";
 import { Palette, PALETTE_DRAG_MIME } from "./workflow/Palette";
 import { Inspector } from "./workflow/Inspector";
 import { RunPanel } from "./workflow/RunPanel";
-import { startRun } from "./workflow/runsApi";
+import {
+  getRun,
+  listRuns,
+  startRun,
+  type WorkflowRunRecord,
+} from "./workflow/runsApi";
 import { ScheduleModal, type WorkflowSchedule } from "./workflow/ScheduleModal";
 import { API } from "../lib/api";
 import { GenerateWorkflowDialog } from "./workflow/GenerateWorkflowDialog";
 import type { GeneratedGraph } from "./workflow/generateApi";
 import { nodeTypes } from "./workflow/nodes";
 import { nodeDef } from "./workflow/nodeDefs";
-import { autoLayout } from "./workflow/autoLayout";
+import { autoLayout, needsRelayout } from "./workflow/autoLayout";
 import { validateWorkflow } from "./workflow/validate";
+import { runtimeByNode, withRunOverlay } from "./workflow/nodeSummary";
+import type { NodeRuntimeInfo } from "./workflow/types";
 import { useHistory } from "./workflow/useHistory";
 import {
   createWorkflow,
@@ -104,15 +114,40 @@ function WorkflowCanvas() {
   const [boundSchedule, setBoundSchedule] = useState<WorkflowSchedule | null>(
     null,
   );
+  // Last-run overlay for the canvas cards, keyed by node id. Display-only:
+  // it lives outside the graph state and never reaches the save path.
+  const [runRuntime, setRunRuntime] = useState<Record<string, NodeRuntimeInfo>>(
+    {},
+  );
+  const flowWrapRef = useRef<HTMLDivElement | null>(null);
 
   const history = useHistory<HiveNode, HiveEdge>();
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Suppresses autosave while we're loading a workflow into the canvas.
   const hydrating = useRef(false);
 
+  // Deep link: /workflows?workflow=<id>&run=<id> opens straight to a run
+  // (used by "View run" on approval cards). Snapshotted on first render —
+  // the params are stripped from the URL immediately, so later effects
+  // read this ref instead of racing the URL cleanup.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const linkedRef = useRef<{
+    workflow: string | null;
+    run: string | null;
+  } | null>(null);
+  if (linkedRef.current === null) {
+    const wf = searchParams.get("workflow");
+    const run = searchParams.get("run");
+    if (wf || run) linkedRef.current = { workflow: wf, run };
+  }
+
   const current = workflows.find((w) => w.id === currentId) ?? null;
-  const selected = nodes.find((n) => n.id === selectedId) ?? null;
   const issues = useMemo(() => validateWorkflow(nodes, edges), [nodes, edges]);
+  const displayNodes = useMemo(
+    () => withRunOverlay(nodes, issues, runRuntime),
+    [nodes, issues, runRuntime],
+  );
+  const selected = displayNodes.find((n) => n.id === selectedId) ?? null;
 
   /* ---------------- load ---------------- */
 
@@ -126,14 +161,31 @@ function WorkflowCanvas() {
     }
     let cancelled = false;
     setLoading(true);
+    const linked = linkedRef.current?.workflow;
     listWorkflows(activeProjectId)
-      .then((list) => {
+      .then(async (list) => {
         if (cancelled) return;
-        setWorkflows(list);
+        // A deep-linked run may belong to another project (or none) —
+        // fetch it directly so the list contains it and the link lands.
+        let merged = list;
+        if (linked && !list.some((w) => w.id === linked)) {
+          try {
+            const wf = await API.get<WorkflowRecord>(
+              `/api/workflows/${linked}`,
+            );
+            if (!cancelled) merged = [...list, wf];
+          } catch {
+            // Deleted workflow — fall through to the plain list.
+          }
+        }
+        if (cancelled) return;
+        setWorkflows(merged);
         setCurrentId((prev) =>
-          prev && list.some((w) => w.id === prev)
+          prev && merged.some((w) => w.id === prev)
             ? prev
-            : (list[0]?.id ?? null),
+            : (merged.find((w) => w.id === linked)?.id ??
+              merged[0]?.id ??
+              null),
         );
       })
       .catch(() => !cancelled && setWorkflows([]))
@@ -150,7 +202,12 @@ function WorkflowCanvas() {
       return;
     }
     hydrating.current = true;
-    setNodes(current.nodes ?? []);
+    const saved = current.nodes ?? [];
+    // Graphs saved at the old card width overlap now; re-lay them out once
+    // on load (the tidy-layout gaps match the new cards).
+    setNodes(
+      needsRelayout(saved) ? autoLayout(saved, current.edges ?? []) : saved,
+    );
     setEdges(current.edges ?? []);
     setSelectedId(null);
     history.reset();
@@ -162,7 +219,53 @@ function WorkflowCanvas() {
     // history is a stable ref-backed API; re-running on it would loop.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentId]);
+
+  /* ---------------- run deep link ---------------- */
+
+  useEffect(() => {
+    // The load effect selects the linked workflow; this only opens the
+    // run panel and strips the params so a refresh doesn't reopen a
+    // stale run. Consumed once.
+    const link = linkedRef.current;
+    if (!link || loading) return;
+    linkedRef.current = null;
+    if (link.run) {
+      setRunId(link.run);
+      setRunOpen(true);
+    }
+    setSearchParams({}, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading]);
   /* eslint-enable react-hooks/set-state-in-effect */
+
+  /* ---------------- canvas runtime overlay ---------------- */
+
+  // Paints the latest run's per-step results onto the cards even when the
+  // run panel is closed, so a node always shows how it last performed.
+  useEffect(() => {
+    if (!currentId) return;
+    let cancelled = false;
+    listRuns(currentId)
+      .then(async (runs) => {
+        const pick =
+          runs.find((r) =>
+            ["waiting_approval", "running", "queued"].includes(r.status),
+          ) ?? runs[0];
+        if (!pick || cancelled) return;
+        const full = pick.steps
+          ? pick
+          : await getRun(pick.id).catch(() => pick);
+        if (!cancelled && full.steps) setRunRuntime(runtimeByNode(full.steps));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [currentId]);
+
+  const handleRunLoaded = useCallback((run: WorkflowRunRecord) => {
+    setRunRuntime(runtimeByNode(run.steps ?? []));
+  }, []);
 
   /* ---------------- autosave ---------------- */
 
@@ -243,6 +346,32 @@ function WorkflowCanvas() {
     [history, snapshot],
   );
 
+  /** Click-to-add from the palette: drops the node near the viewport centre. */
+  const addNodeAtCenter = useCallback(
+    (kind: HiveNodeKind) => {
+      const def = nodeDef(kind);
+      const rect = flowWrapRef.current?.getBoundingClientRect();
+      const center = rect
+        ? screenToFlowPosition({
+            x: rect.left + rect.width / 2,
+            y: rect.top + rect.height / 2,
+          })
+        : { x: 240, y: 160 };
+      const offset = (nodes.length % 6) * 36;
+      history.record(snapshot());
+      const node = {
+        id: nextNodeId(),
+        type: kind,
+        position: { x: center.x - 140 + offset, y: center.y - 40 + offset },
+        data: def.createData(),
+      } as HiveNode;
+      setNodes((nds) => [...nds, node]);
+      setSelectedId(node.id);
+      setRunOpen(false);
+    },
+    [screenToFlowPosition, history, snapshot, nodes.length],
+  );
+
   const onDrop = useCallback(
     (event: React.DragEvent) => {
       event.preventDefault();
@@ -259,7 +388,7 @@ function WorkflowCanvas() {
       const node = {
         id: nextNodeId(),
         type: kind,
-        position: { x: position.x - 90, y: position.y - 30 },
+        position: { x: position.x - 140, y: position.y - 40 },
         data: def.createData(),
       } as HiveNode;
       setNodes((nds) => [...nds, node]);
@@ -380,8 +509,9 @@ function WorkflowCanvas() {
     [nodes],
   );
 
-  // Paints live run statuses onto the canvas. Display-only: node statuses
-  // live in canvas state and are never written back as workflow data.
+  // Keeps the canvas overlay fresh while a run is live. Step events carry
+  // status only, so the run is refetched to pick up outputs and durations
+  // for the card footers; the panel polls independently.
   useEffect(() => {
     if (!currentId) return;
     return subscribeToEvents((type: string, data: unknown) => {
@@ -395,31 +525,19 @@ function WorkflowCanvas() {
       const d = data as {
         workflowId?: string;
         runId?: string;
-        nodeId?: string;
-        status?: string;
       } | null;
       if (!d || d.workflowId !== currentId) return;
       if (type === "workflow:run:started") {
-        setNodes((nds) =>
-          nds.map((n) => ({ ...n, data: { ...n.data, status: "idle" } })),
-        );
+        setRunRuntime({});
         return;
       }
-      if (type !== "workflow:run:step" || !d.nodeId || !d.status) return;
-      const mapped =
-        d.status === "success"
-          ? "ok"
-          : d.status === "failed"
-            ? "failed"
-            : d.status === "running" || d.status === "waiting_approval"
-              ? "running"
-              : undefined;
-      if (!mapped) return;
-      setNodes((nds) =>
-        nds.map((n) =>
-          n.id === d.nodeId ? { ...n, data: { ...n.data, status: mapped } } : n,
-        ),
-      );
+      if (d.runId) {
+        void getRun(d.runId)
+          .then((full) => {
+            if (full.steps) setRunRuntime(runtimeByNode(full.steps));
+          })
+          .catch(() => {});
+      }
     });
   }, [currentId]);
 
@@ -447,6 +565,33 @@ function WorkflowCanvas() {
       return;
     }
     void doStartRun("");
+  }
+
+  /**
+   * Opens the run panel without starting anything. `runId` only ever gets
+   * set by doStartRun, so after a page remount there was no way back to a
+   * run that was already in flight — an approval waiting on the other side
+   * of a reload was unreachable from here. Prefer the run that still needs
+   * a human; otherwise the most recent one.
+   */
+  async function handleRunsClick() {
+    if (!currentId) return;
+    setRunError(null);
+    try {
+      const runs = await listRuns(currentId);
+      const pick =
+        runs.find((r) =>
+          ["waiting_approval", "running", "queued"].includes(r.status),
+        ) ?? runs[0];
+      if (!pick) {
+        setRunError("This workflow has no runs yet.");
+        return;
+      }
+      setRunId(pick.id);
+      setRunOpen(true);
+    } catch {
+      setRunError("Could not load this workflow's runs.");
+    }
   }
 
   const refreshBoundSchedule = useCallback(async () => {
@@ -503,6 +648,22 @@ function WorkflowCanvas() {
                   {saveState === "saving" ? "Saving…" : "Saved"}
                 </span>
               ) : null}
+              {issues.length > 0 ? (
+                <button
+                  onClick={() => {
+                    setShowIssues(true);
+                    setRunOpen(false);
+                  }}
+                  aria-label="Show workflow issues"
+                  className="shrink-0"
+                >
+                  <Badge tone={errorCount > 0 ? "danger" : "warn"}>
+                    {errorCount > 0
+                      ? `${errorCount} error${errorCount === 1 ? "" : "s"}`
+                      : `${issues.length} suggestion${issues.length === 1 ? "" : "s"}`}
+                  </Badge>
+                </button>
+              ) : null}
               <Select
                 value={currentId ?? ""}
                 onChange={(e) => setCurrentId(e.target.value || null)}
@@ -534,6 +695,13 @@ function WorkflowCanvas() {
               >
                 <Play className="size-4" />
                 {starting ? "Starting…" : runActive ? "Running…" : "Run"}
+              </Button>
+              <Button
+                onClick={() => void handleRunsClick()}
+                aria-label="Open run history and approvals"
+              >
+                <ListChecks className="size-4" />
+                Runs
               </Button>
               <Button
                 onClick={() => setScheduling(true)}
@@ -581,11 +749,12 @@ function WorkflowCanvas() {
         />
       ) : (
         <div className="flex-1 min-h-0 flex border-t border-line">
-          <div className="w-64 shrink-0 border-r border-line bg-surface overflow-hidden flex flex-col min-h-0">
-            <Palette />
+          <div className="w-72 shrink-0 border-r border-line bg-surface overflow-hidden flex flex-col min-h-0">
+            <Palette onAdd={addNodeAtCenter} />
           </div>
 
           <div
+            ref={flowWrapRef}
             className="flex-1 min-w-0 relative"
             onDrop={onDrop}
             onDragOver={onDragOver}
@@ -647,17 +816,28 @@ function WorkflowCanvas() {
                   <span className="ml-auto text-[11px] text-faint">Hide</span>
                 </button>
                 <ul className="max-h-40 overflow-y-auto py-1">
-                  {issues.map((issue, i) => (
-                    <li
-                      key={i}
-                      className="px-3 py-1.5 text-[12px] text-muted flex items-start gap-2"
-                    >
-                      <Badge
-                        tone={issue.severity === "error" ? "danger" : "warn"}
+                  {issues.map((issue) => (
+                    <li key={issue.id}>
+                      <button
+                        onClick={() => {
+                          if (issue.nodeId) {
+                            setSelectedId(issue.nodeId);
+                            setRunOpen(false);
+                          }
+                        }}
+                        disabled={!issue.nodeId}
+                        className={cn(
+                          "w-full px-3 py-1.5 text-[12px] text-muted flex items-start gap-2 text-left",
+                          issue.nodeId && "hover:bg-surface-2 hover:text-ink",
+                        )}
                       >
-                        {issue.severity}
-                      </Badge>
-                      <span className="min-w-0">{issue.message}</span>
+                        <Badge
+                          tone={issue.severity === "error" ? "danger" : "warn"}
+                        >
+                          {issue.severity}
+                        </Badge>
+                        <span className="min-w-0">{issue.message}</span>
+                      </button>
                     </li>
                   ))}
                 </ul>
@@ -680,7 +860,7 @@ function WorkflowCanvas() {
             ) : null}
 
             <ReactFlow
-              nodes={nodes}
+              nodes={displayNodes}
               edges={edges}
               nodeTypes={nodeTypes}
               onNodesChange={onNodesChange}
@@ -721,21 +901,69 @@ function WorkflowCanvas() {
             </ReactFlow>
           </div>
 
-          <div className="w-72 shrink-0 border-l border-line bg-surface overflow-hidden">
-            {runOpen && current ? (
-              <RunPanel
-                workflowId={current.id}
-                runId={runId}
-                onClose={() => setRunOpen(false)}
-                onRunningChange={setRunActive}
-              />
-            ) : (
-              <Inspector
-                node={selected}
-                onChange={patchNode}
-                onDelete={removeNode}
-              />
+          <div
+            className={cn(
+              "shrink-0 border-l border-line bg-surface overflow-hidden flex flex-col transition-[width]",
+              runOpen ? "w-96" : "w-80",
             )}
+          >
+            <div className="flex items-center gap-1 px-3 py-2 border-b border-line shrink-0">
+              {[
+                {
+                  id: "inspector" as const,
+                  label: "Inspector",
+                  Icon: SlidersHorizontal,
+                },
+                { id: "run" as const, label: "Run", Icon: ListChecks },
+              ].map(({ id, label, Icon }) => {
+                const active = id === "run" ? runOpen : !runOpen;
+                return (
+                  <button
+                    key={id}
+                    onClick={() => setRunOpen(id === "run")}
+                    disabled={id === "run" && !runId}
+                    aria-pressed={active}
+                    className={cn(
+                      "h-7 px-2.5 rounded-md text-xs inline-flex items-center gap-1.5 transition-colors disabled:opacity-45",
+                      active
+                        ? "bg-surface-2 text-ink font-medium"
+                        : "text-muted hover:text-ink",
+                    )}
+                  >
+                    <Icon className="size-3.5" aria-hidden="true" />
+                    {label}
+                    {id === "run" && runActive ? (
+                      <span
+                        className="size-1.5 rounded-full bg-accent"
+                        aria-label="Run live"
+                      />
+                    ) : null}
+                  </button>
+                );
+              })}
+              <span className="ml-auto text-[11px] text-faint truncate hidden xl:inline">
+                {runOpen
+                  ? "Steps, output & approvals"
+                  : "Configure selected step"}
+              </span>
+            </div>
+            <div className="flex-1 min-h-0 overflow-hidden">
+              {runOpen && current ? (
+                <RunPanel
+                  workflowId={current.id}
+                  runId={runId}
+                  onClose={() => setRunOpen(false)}
+                  onRunningChange={setRunActive}
+                  onRunLoaded={handleRunLoaded}
+                />
+              ) : (
+                <Inspector
+                  node={selected}
+                  onChange={patchNode}
+                  onDelete={removeNode}
+                />
+              )}
+            </div>
           </div>
         </div>
       )}

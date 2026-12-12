@@ -124,6 +124,8 @@ export interface SettingsConfig {
       plan: boolean;
       maxRepairs: number;
       testCommand: string;
+      /** Absent in older configs; reads tolerate undefined (= manual). */
+      approvalMode?: "manual" | "auto-approve";
     };
   };
   server: {
@@ -266,6 +268,7 @@ export interface SecondBrainConfig {
 }
 
 export type SettingsSectionId =
+  | "overview"
   | "models"
   | "harnesses"
   | "routing"

@@ -145,6 +145,28 @@ export function recordWorkflowStep(input: {
   nodeId: string;
   nodeType: string;
 }): WorkflowRunStep {
+  const db = getDb();
+
+  // One row per node per run. A resumed run walks back into the node it
+  // died on; appending a second row would duplicate the history and make
+  // "the step that is waiting" ambiguous.
+  const existing = db
+    .prepare(
+      `SELECT * FROM workflow_run_steps WHERE run_id = ? AND node_id = ? ORDER BY started_at ASC LIMIT 1`,
+    )
+    .get(input.runId, input.nodeId) as WorkflowRunStep | undefined;
+  if (existing) {
+    db.prepare(
+      `UPDATE workflow_run_steps SET status = 'pending', error = '', finished_at = NULL WHERE id = ?`,
+    ).run(existing.id);
+    return {
+      ...existing,
+      status: "pending",
+      error: "",
+      finished_at: null,
+    };
+  }
+
   const id = randomUUID();
   const now = Date.now();
 
@@ -160,21 +182,19 @@ export function recordWorkflowStep(input: {
     finished_at: null,
   };
 
-  getDb()
-    .prepare(
-      `INSERT INTO workflow_run_steps (id, run_id, node_id, node_type, status, output, error, started_at, finished_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    )
-    .run(
-      step.id,
-      step.run_id,
-      step.node_id,
-      step.node_type,
-      step.status,
-      step.output,
-      step.error,
-      step.started_at,
-      step.finished_at,
-    );
+  db.prepare(
+    `INSERT INTO workflow_run_steps (id, run_id, node_id, node_type, status, output, error, started_at, finished_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    step.id,
+    step.run_id,
+    step.node_id,
+    step.node_type,
+    step.status,
+    step.output,
+    step.error,
+    step.started_at,
+    step.finished_at,
+  );
 
   return step;
 }
@@ -208,10 +228,38 @@ export function getWorkflowRunStep(id: string): WorkflowRunStep | undefined {
   return stmt.get(id) as WorkflowRunStep | undefined;
 }
 
+/**
+ * Boot recovery for runs a dead process left behind.
+ *
+ * Only mid-step runs are unrecoverable — the step's execution context died
+ * with the process, so the run is failed and has to be started again. A run
+ * waiting on an approval is different: nothing was mid-flight, the wait is
+ * pure database state, and `resumeRun` can re-open it. Those rows are left
+ * untouched here on purpose.
+ */
 export function markInterruptedRuns(): number {
   const stmt = db.prepare(
-    `UPDATE workflow_runs SET status = 'failed', error = 'server restarted' WHERE status IN ('running', 'waiting_approval')`,
+    `UPDATE workflow_runs SET status = 'failed', error = 'server restarted while the run was mid-step — start it again' WHERE status = 'running'`,
   );
   const result = stmt.run();
   return (result as any).changes;
+}
+
+/**
+ * Runs whose approval gate was open when the process died: either still
+ * marked `waiting_approval`, or already failed with the restart error
+ * (the pre-resume boot path wrote that before this state existed).
+ * Both keep a step sitting at `waiting_approval` — that step is the proof
+ * the gate, not the work, was interrupted.
+ */
+export function listInterruptedApprovalRuns(): WorkflowRun[] {
+  const rows = db
+    .prepare(
+      `SELECT DISTINCT r.* FROM workflow_runs r
+       JOIN workflow_run_steps s ON s.run_id = r.id AND s.status = 'waiting_approval'
+       WHERE r.status = 'waiting_approval'
+          OR (r.status = 'failed' AND r.error LIKE '%server restarted%')`,
+    )
+    .all() as WorkflowRun[];
+  return rows;
 }

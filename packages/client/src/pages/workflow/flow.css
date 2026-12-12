@@ -15,8 +15,8 @@
 
 /* ---- Handles ----------------------------------------------------- */
 .react-flow__handle.hive-handle {
-  width: 8px;
-  height: 8px;
+  width: 10px;
+  height: 10px;
   background: var(--hive-surface);
   border: 2px solid var(--hive-border-strong);
   border-radius: 999px;

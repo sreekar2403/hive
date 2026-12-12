@@ -94,6 +94,48 @@ describe("CodexParser", () => {
     expect(events[0]).toMatchObject({ type: "text", text: "hello" });
   });
 
+  it("reads the current item-based shape (codex-cli 0.146, captured live)", () => {
+    const parser = new CodexParser();
+    const events = feed(
+      parser,
+      [
+        '{"type":"thread.started","thread_id":"01abc"}',
+        '{"type":"turn.started"}',
+        '{"type":"item.completed","item":{"id":"item_0","type":"error","message":"Skill descriptions were shortened"}}',
+        '{"type":"item.started","item":{"id":"item_2","type":"command_execution","command":"git status --short","aggregated_output":"","exit_code":null,"status":"in_progress"}}',
+        '{"type":"item.completed","item":{"id":"item_2","type":"command_execution","command":"git status --short","aggregated_output":"","exit_code":0,"status":"completed"}}',
+        '{"type":"item.completed","item":{"id":"item_3","type":"agent_message","text":"APPROVE"}}',
+        '{"type":"turn.completed","usage":{"input_tokens":100,"output_tokens":7}}',
+      ].join("\n") + "\n",
+    );
+
+    expect(events.map((e) => e.type)).toEqual([
+      "status",
+      "status",
+      "tool",
+      "tool-result",
+      "text",
+      "usage",
+    ]);
+    const done = events.find((e) => e.type === "tool-result");
+    expect(done).toMatchObject({ callId: "item_2", status: "completed" });
+    expect(parser.finalText()).toBe("APPROVE");
+    expect(parser.usage()).toMatchObject({
+      inputTokens: 100,
+      outputTokens: 7,
+      totalTokens: 107,
+    });
+  });
+
+  it("marks a failed command_execution item as a failed tool call", () => {
+    const events = feed(
+      new CodexParser(),
+      '{"type":"item.completed","item":{"id":"i1","type":"command_execution","command":"false","aggregated_output":"boom","exit_code":1,"status":"failed"}}',
+    );
+    expect(events[0]).toMatchObject({ status: "failed" });
+    expect(events[0].detail).toContain("boom");
+  });
+
   it("reassembles a line split across chunks", () => {
     const parser = new CodexParser();
     const events = feed(

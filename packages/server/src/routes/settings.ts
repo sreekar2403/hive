@@ -306,6 +306,16 @@ function validatePartialConfig(body: any): void {
       if ("testCommand" in pl && typeof pl.testCommand !== "string") {
         throw new Error("loop.pipeline.testCommand must be a string");
       }
+      if (
+        "approvalMode" in pl &&
+        pl.approvalMode !== undefined &&
+        pl.approvalMode !== "manual" &&
+        pl.approvalMode !== "auto-approve"
+      ) {
+        throw new Error(
+          'loop.pipeline.approvalMode must be "manual" or "auto-approve"',
+        );
+      }
     }
     // 0 is meaningful: it hands the limit to capacity.ts, which sizes it
     // against the machine rather than a number typed once on a laptop.

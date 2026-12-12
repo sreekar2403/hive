@@ -18,21 +18,29 @@ import { cn } from "../lib/cn";
 
 interface PermissionRequest {
   id: string;
-  sessionId: string;
+  /** Absent for workflow-step approvals, which are not chat-scoped. */
+  sessionId?: string;
   action: string;
   description: string;
   command?: string;
   files?: string[];
   timestamp: number;
   approved: boolean | null;
-  timeoutAt: number;
+  /** Absent for workflow approvals, which wait until decided. */
+  timeoutAt?: number;
   denyReason?: string;
+  /** "workflow" — a run paused at an approval node, from /api/workflows/approvals. */
+  kind?: "workflow";
+  workflowId?: string;
+  workflowName?: string;
+  runId?: string;
+  nodeId?: string;
 }
 
 type Decision = {
   id: string;
   action: string;
-  sessionId: string;
+  sessionId?: string;
   outcome: "approved" | "denied" | "timed out";
   at: number;
   reason?: string;
@@ -70,7 +78,16 @@ export function PermissionsPage() {
 
   const load = useCallback(async () => {
     try {
-      setPending(await API.get<PermissionRequest[]>("/api/permissions"));
+      // Two queues, one page: chat permission gates and workflow runs
+      // paused at an approval node. A workflow approval that only exists
+      // inside its builder page is an approval nobody finds.
+      const [perms, workflowGates] = await Promise.all([
+        API.get<PermissionRequest[]>("/api/permissions"),
+        API.get<PermissionRequest[]>("/api/workflows/approvals").catch(
+          () => [],
+        ),
+      ]);
+      setPending([...perms, ...workflowGates]);
     } catch {
       setPending([]);
     }
@@ -99,10 +116,23 @@ export function PermissionsPage() {
   const decide = useCallback(
     async (request: PermissionRequest, approve: boolean, reason?: string) => {
       try {
-        await API.post(
-          `/api/permissions/${request.id}/${approve ? "approve" : "deny"}`,
-          approve ? undefined : { reason },
-        );
+        if (request.id.startsWith("wf:")) {
+          // `wf:<runId>:<nodeId>` — node ids may contain colons, so only
+          // the first separator splits.
+          const rest = request.id.slice(3);
+          const cut = rest.indexOf(":");
+          const runId = rest.slice(0, cut);
+          const nodeId = rest.slice(cut + 1);
+          await API.post(
+            `/api/workflows/runs/${encodeURIComponent(runId)}/steps/${encodeURIComponent(nodeId)}/${approve ? "approve" : "deny"}`,
+            { note: reason ?? "" },
+          );
+        } else {
+          await API.post(
+            `/api/permissions/${request.id}/${approve ? "approve" : "deny"}`,
+            approve ? undefined : { reason },
+          );
+        }
         record({
           id: request.id,
           action: request.action,
@@ -145,15 +175,26 @@ export function PermissionsPage() {
           </Card>
         ) : (
           pending.map((request) => {
-            const remaining = Math.max(0, request.timeoutAt - now);
-            const expired = remaining === 0;
-            const total = Math.max(1, request.timeoutAt - request.timestamp);
-            const pct = (remaining / total) * 100;
+            // Workflow approvals have no deadline — they wait until
+            // decided — so only chat gates get a countdown.
+            const hasDeadline =
+              typeof request.timeoutAt === "number" && request.timeoutAt > 0;
+            const remaining = hasDeadline
+              ? Math.max(0, request.timeoutAt! - now)
+              : 0;
+            const expired = hasDeadline && remaining === 0;
+            const total = hasDeadline
+              ? Math.max(1, request.timeoutAt! - request.timestamp)
+              : 1;
+            const pct = hasDeadline ? (remaining / total) * 100 : 100;
 
             return (
               <Card key={request.id} className="border-warn/60 overflow-hidden">
                 <CardHeader
-                  eyebrow={request.sessionId}
+                  eyebrow={
+                    request.sessionId ??
+                    (request.kind === "workflow" ? "Workflow gate" : undefined)
+                  }
                   title={
                     <span className="flex items-center gap-2">
                       <ShieldAlert className="size-4 text-warn" />
@@ -161,17 +202,23 @@ export function PermissionsPage() {
                     </span>
                   }
                   actions={
-                    <span
-                      className={cn(
-                        "font-mono text-[12px]",
-                        expired ? "text-danger" : "text-warn",
-                      )}
-                      data-numeric
-                    >
-                      {expired
-                        ? "Timed out"
-                        : `${Math.ceil(remaining / 1000)}s left`}
-                    </span>
+                    hasDeadline ? (
+                      <span
+                        className={cn(
+                          "font-mono text-[12px]",
+                          expired ? "text-danger" : "text-warn",
+                        )}
+                        data-numeric
+                      >
+                        {expired
+                          ? "Timed out"
+                          : `${Math.ceil(remaining / 1000)}s left`}
+                      </span>
+                    ) : (
+                      <span className="font-mono text-[12px] text-warn">
+                        Waiting for you
+                      </span>
+                    )
                   }
                 />
 
@@ -187,11 +234,30 @@ export function PermissionsPage() {
 
                 <div className="p-4 flex flex-col gap-3">
                   <div>
-                    <div className="eyebrow mb-1">Task</div>
+                    <div className="eyebrow mb-1">
+                      {request.kind === "workflow" ? "Workflow" : "Task"}
+                    </div>
                     <p className="text-[13px] text-ink">
                       {request.description}
                     </p>
                   </div>
+
+                  {/* The actual ask — approval instructions from the gate
+                      node, or the command that tripped the permission
+                      gate. Without this the card is a button with no
+                      reason attached. */}
+                  {request.command ? (
+                    <div>
+                      <div className="eyebrow mb-1.5">
+                        {request.kind === "workflow"
+                          ? "What you're approving"
+                          : "Command"}
+                      </div>
+                      <pre className="font-mono text-[11px] text-ink bg-surface-2 border border-line rounded-md px-2.5 py-2 whitespace-pre-wrap break-words max-h-40 overflow-y-auto">
+                        {request.command}
+                      </pre>
+                    </div>
+                  ) : null}
 
                   {matchedWords(request.description, rules).length > 0 ? (
                     <div>
@@ -232,6 +298,16 @@ export function PermissionsPage() {
                     >
                       Deny
                     </Button>
+                    {request.kind === "workflow" && request.runId ? (
+                      // Jump to the run itself: its steps, outputs, and the
+                      // same gate in context, not just this card.
+                      <Link
+                        to={`/workflows?workflow=${encodeURIComponent(request.workflowId ?? "")}&run=${encodeURIComponent(request.runId)}`}
+                        className="text-[12px] text-accent hover:underline ml-1"
+                      >
+                        View run
+                      </Link>
+                    ) : null}
                     {expired ? (
                       <span className="text-[12px] text-muted">
                         Nobody answered in time, so the task was denied.
