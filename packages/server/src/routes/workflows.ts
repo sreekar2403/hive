@@ -11,6 +11,7 @@ import {
   launchWorkflowRun,
 } from "../workflows/executor";
 import { getWorkflowRun, listWorkflowRuns } from "../db/workflowRuns";
+import { appendMessage, ensureSession } from "../chatSessions";
 
 const router: Router = Router();
 
@@ -50,22 +51,129 @@ function runError(res: Response, err: unknown): void {
   });
 }
 
+/** The published-agent manifest contract, validated at publish time. */
+export interface WorkflowAgentInput {
+  name: string;
+  label: string;
+  type: "text" | "textarea" | "number" | "boolean" | "select";
+  required?: boolean;
+  default?: string;
+  options?: string[];
+}
+export interface WorkflowAgentManifest {
+  inputs: WorkflowAgentInput[];
+  /** answer = the run's output IS the chat reply; context = feed the next turn. */
+  outputMode: "answer" | "context";
+}
+
+const AGENT_INPUT_TYPES = new Set(["text", "textarea", "number", "boolean", "select"]);
+
+export function parseAgentManifest(raw: unknown):
+  | { manifest: WorkflowAgentManifest }
+  | { error: string } {
+  const body = (raw ?? {}) as { inputs?: unknown; outputMode?: unknown };
+  const outputMode = body.outputMode === "context" ? "context" : "answer";
+  const rawInputs = Array.isArray(body.inputs) ? body.inputs : [];
+  if (rawInputs.length > 8) return { error: "An agent may declare at most 8 inputs." };
+  const inputs: WorkflowAgentInput[] = [];
+  const seen = new Set<string>();
+  for (const entry of rawInputs) {
+    const rec = (entry ?? {}) as Record<string, unknown>;
+    const name = typeof rec.name === "string" ? rec.name.trim() : "";
+    if (!/^[A-Za-z][\w-]*$/.test(name)) {
+      return { error: `Invalid input name "${name}" — use letters, digits, "-" or "_".` };
+    }
+    if (seen.has(name)) return { error: `Duplicate input name "${name}".` };
+    seen.add(name);
+    const type = (typeof rec.type === "string" && AGENT_INPUT_TYPES.has(rec.type)
+      ? rec.type
+      : "text") as WorkflowAgentInput["type"];
+    const options = Array.isArray(rec.options)
+      ? rec.options.filter((o): o is string => typeof o === "string").slice(0, 20)
+      : undefined;
+    if (type === "select" && !(options?.length)) {
+      return { error: `Select input "${name}" needs at least one option.` };
+    }
+    inputs.push({
+      name,
+      label: typeof rec.label === "string" && rec.label.trim() ? rec.label.trim() : name,
+      type,
+      ...(rec.required === true ? { required: true } : {}),
+      ...(typeof rec.default === "string" ? { default: rec.default } : {}),
+      ...(options?.length ? { options } : {}),
+    });
+  }
+  if (inputs.length === 0) {
+    inputs.push({ name: "request", label: "Request", type: "textarea", required: true });
+  }
+  return { manifest: { inputs, outputMode } };
+}
+
+function parseStoredManifest(raw: unknown): WorkflowAgentManifest {
+  try {
+    const parsed = typeof raw === "string" && raw ? JSON.parse(raw) : {};
+    const checked = parseAgentManifest(parsed);
+    return "manifest" in checked ? checked.manifest : { inputs: [], outputMode: "answer" };
+  } catch {
+    return { inputs: [], outputMode: "answer" };
+  }
+}
+
 // POST /api/workflows/:id/run — claims a run and returns it at once; the
 // graph runs detached. 202 carries a live run, never a finished one.
+// With a sessionId the run is a chat-agent invocation: trigger "chat",
+// the user's turn lands in the transcript, and a published workflow runs
+// its pinned published snapshot rather than the builder's live draft.
 router.post("/:id/run", (req: Request, res: Response) => {
   const db = getDb();
   const workflow = db
     .prepare("SELECT * FROM workflows WHERE id = ?")
-    .get(req.params.id) as { project_id?: string | null } | undefined;
+    .get(req.params.id) as
+    | {
+        project_id?: string | null;
+        tool_enabled?: number | null;
+        published_version?: number | null;
+      }
+    | undefined;
   if (!workflow) return res.status(404).json({ error: "Workflow not found." });
   const input = typeof req.body?.input === "string" ? req.body.input : "";
+  const sessionId =
+    typeof req.body?.sessionId === "string" && req.body.sessionId
+      ? req.body.sessionId
+      : null;
   try {
+    let graph:
+      | { nodes: never[]; edges: never[] }
+      | undefined;
+    if (sessionId && workflow.tool_enabled && workflow.published_version) {
+      const snap = db
+        .prepare(
+          "SELECT nodes, edges FROM workflow_versions WHERE workflow_id = ? AND version = ?",
+        )
+        .get(req.params.id, workflow.published_version) as
+        | { nodes: string; edges: string }
+        | undefined;
+      if (snap) {
+        graph = {
+          nodes: JSON.parse(snap.nodes || "[]"),
+          edges: JSON.parse(snap.edges || "[]"),
+        };
+      }
+    }
+    if (sessionId) {
+      ensureSession(sessionId, workflow.project_id ?? null);
+      if (input.trim()) {
+        appendMessage(sessionId, { role: "user", content: input });
+      }
+    }
     const runId = launchWorkflowRun(
       {
         workflowId: req.params.id,
-        trigger: "manual",
+        trigger: sessionId ? "chat" : "manual",
         projectId: workflow.project_id ?? null,
         input,
+        ...(sessionId ? { sessionId } : {}),
+        ...(graph ? { graph } : {}),
       },
       runDeps(),
     );
@@ -73,6 +181,70 @@ router.post("/:id/run", (req: Request, res: Response) => {
   } catch (err) {
     runError(res, err);
   }
+});
+
+// POST /api/workflows/:id/publish — snapshot the current graph as the
+// version Chat executes, and mark the workflow invokable as an agent.
+router.post("/:id/publish", (req: Request, res: Response) => {
+  const db = getDb();
+  const workflow = db
+    .prepare("SELECT * FROM workflows WHERE id = ?")
+    .get(req.params.id) as { description?: string | null } | undefined;
+  if (!workflow) return res.status(404).json({ error: "Workflow not found." });
+  const checked = parseAgentManifest(req.body?.manifest);
+  if ("error" in checked) {
+    return res.status(400).json({ error: checked.error });
+  }
+  const description =
+    typeof req.body?.description === "string" && req.body.description.trim()
+      ? req.body.description.trim().slice(0, 1000)
+      : (workflow.description ?? "");
+  const row = db
+    .prepare("SELECT nodes, edges FROM workflows WHERE id = ?")
+    .get(req.params.id) as { nodes: string; edges: string };
+  const maxRow = db
+    .prepare(
+      "SELECT COALESCE(MAX(version), 0) AS v FROM workflow_versions WHERE workflow_id = ?",
+    )
+    .get(req.params.id) as { v: number };
+  const version = (maxRow.v ?? 0) + 1;
+  const manifestJson = JSON.stringify(checked.manifest);
+  db.prepare(
+    "INSERT INTO workflow_versions (id, workflow_id, version, nodes, edges, manifest, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+  ).run(randomUUID(), req.params.id, version, row.nodes, row.edges, manifestJson, Date.now());
+  db.prepare(
+    "UPDATE workflows SET tool_enabled = 1, description = ?, manifest = ?, published_version = ?, updated_at = ? WHERE id = ?",
+  ).run(description, manifestJson, version, Date.now(), req.params.id);
+  res.json({
+    ok: true,
+    version,
+    publishedVersion: version,
+    description,
+    manifest: checked.manifest,
+  });
+});
+
+// POST /api/workflows/:id/unpublish — withdraw the chat agent. Existing
+// runs and version snapshots are history and stay put.
+router.post("/:id/unpublish", (req: Request, res: Response) => {
+  const db = getDb();
+  const workflow = db
+    .prepare("SELECT id FROM workflows WHERE id = ?")
+    .get(req.params.id) as { id: string } | undefined;
+  if (!workflow) return res.status(404).json({ error: "Workflow not found." });
+  db.prepare("UPDATE workflows SET tool_enabled = 0 WHERE id = ?").run(req.params.id);
+  res.json({ ok: true });
+});
+
+// GET /api/workflows/:id/versions — published snapshot metadata, newest first.
+router.get("/:id/versions", (req: Request, res: Response) => {
+  const db = getDb();
+  const versions = db
+    .prepare(
+      "SELECT id, version, created_at FROM workflow_versions WHERE workflow_id = ? ORDER BY version DESC",
+    )
+    .all(req.params.id) as Array<{ id: string; version: number; created_at: number }>;
+  res.json({ versions });
 });
 
 // GET /api/workflows/:id/runs — run history, newest first.
@@ -212,6 +384,41 @@ router.get("/approvals", (_req: Request, res: Response) => {
       timestamp: r.waited_since,
     })),
   );
+});
+
+// GET /api/workflows/agents — published workflows invokable from Chat,
+// scoped to a project (projectless workflows are available everywhere).
+// Registered before "/:id" for the same reason /approvals is.
+router.get("/agents", (req: Request, res: Response) => {
+  const projectId =
+    typeof req.query.projectId === "string" && req.query.projectId
+      ? req.query.projectId
+      : null;
+  const db = getDb();
+  const rows = (
+    projectId
+      ? db
+          .prepare(
+            "SELECT * FROM workflows WHERE tool_enabled = 1 AND (project_id = ? OR project_id IS NULL) ORDER BY updated_at DESC",
+          )
+          .all(projectId)
+      : db
+          .prepare(
+            "SELECT * FROM workflows WHERE tool_enabled = 1 ORDER BY updated_at DESC",
+          )
+          .all()
+  ) as any[];
+  res.json({
+    agents: rows.map((w: any) => ({
+      id: w.id,
+      name: w.name,
+      description: w.description ?? "",
+      projectId: w.project_id ?? null,
+      manifest: parseStoredManifest(w.manifest),
+      publishedVersion: w.published_version ?? null,
+      updatedAt: w.updated_at,
+    })),
+  });
 });
 
 router.get("/:id", (req: Request, res: Response) => {

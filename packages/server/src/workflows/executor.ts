@@ -7,6 +7,7 @@ import { broadcast } from "../routes/events";
 import { getDb } from "../db/database";
 import { extractJsonObject } from "../llmJson";
 import { Orchestrator } from "../orchestrator";
+import { appendMessage, ensureSession } from "../chatSessions";
 import { createDefaultConfig, loadConfig } from "../config";
 import {
   createWorkflowRun,
@@ -526,15 +527,18 @@ export async function resumeRun(
       error: "",
       finishedAt: Date.now(),
     });
+    recordChatOutcome(run.id, vars.lastOutput ?? "", "completed");
     emit(run, null, "finished", { status: "success" });
     return { runId: run.id };
   } catch (err) {
     const wasCancelled = err instanceof WorkflowRunError && err.status === 499;
+    const message = err instanceof Error ? err.message : String(err);
     updateWorkflowRun(run.id, {
       status: wasCancelled ? "cancelled" : "failed",
-      error: err instanceof Error ? err.message : String(err),
+      error: message,
       finishedAt: Date.now(),
     });
+    recordChatOutcome(run.id, message, "failed");
     emit(run, null, "finished", {
       status: wasCancelled ? "cancelled" : "failed",
     });
@@ -561,8 +565,10 @@ function loadWorkflowGraph(workflowId: string): {
 
 export interface StartRunInput {
   workflowId: string;
-  trigger: "manual" | "schedule" | "subflow";
+  trigger: "manual" | "schedule" | "subflow" | "chat";
   scheduleId?: string;
+  /** Chat session that launched this run (trigger "chat"). */
+  sessionId?: string | null;
   projectId?: string | null;
   input?: string;
   graph?: { nodes: GraphNode[]; edges: GraphEdge[] };
@@ -598,10 +604,37 @@ function beginRun(
     projectId: input.projectId ?? null,
     trigger: input.trigger,
     scheduleId: input.scheduleId,
+    sessionId: input.sessionId ?? null,
     input: input.input ?? "",
   });
   active.set(input.workflowId, run.id);
   return { run, graph, deps, input };
+}
+
+/**
+ * Mirror a chat-launched run's outcome into the conversation transcript so
+ * the next chat turn sees what the workflow agent produced (the server
+ * history is what harnesses are shown). Best-effort: a chat bookkeeping
+ * failure must never fail a run that already finished.
+ */
+function recordChatOutcome(
+  runId: string,
+  content: string,
+  status: "completed" | "failed",
+): void {
+  try {
+    const run = getWorkflowRun(runId);
+    if (!run?.session_id) return;
+    ensureSession(run.session_id, run.project_id);
+    appendMessage(run.session_id, {
+      role: "assistant",
+      content: content || (status === "failed" ? "The workflow run failed." : ""),
+      taskId: runId,
+      status,
+    });
+  } catch {
+    // Observation only — the run's own record already landed.
+  }
 }
 
 async function driveRun(
@@ -633,16 +666,19 @@ async function driveRun(
       output,
       finishedAt: Date.now(),
     });
+    recordChatOutcome(run.id, output, "completed");
     emit(run, null, "finished", { status: "success" });
     ok = true;
     return { runId: run.id };
   } catch (err) {
     const failed = err instanceof WorkflowRunError && err.status === 499;
+    const message = err instanceof Error ? err.message : String(err);
     updateWorkflowRun(run.id, {
       status: failed ? "cancelled" : "failed",
-      error: err instanceof Error ? err.message : String(err),
+      error: message,
       finishedAt: Date.now(),
     });
+    recordChatOutcome(run.id, message, "failed");
     emit(run, null, "finished", { status: failed ? "cancelled" : "failed" });
     throw err;
   } finally {
@@ -700,6 +736,11 @@ function emit(
     type: "workflow",
     workflowId: run.workflow_id,
     runId: run.id,
+    // Lets the Chat window attribute a chat-launched run's progress to
+    // the conversation that started it (runs carry session_id in the DB;
+    // the in-memory run handle here is the narrow beginRun shape).
+    sessionId:
+      (run as { session_id?: string | null }).session_id ?? undefined,
   };
   if (step) {
     event.stepId = step.id;
@@ -892,13 +933,25 @@ async function runFrom(
         currentId = nextLinear(graph, currentId);
         continue;
       }
-      const output = await executeNode(node, run, vars, deps, cwd, step);
+      const artifactsOut: { artifacts?: string } = {};
+      const output = await executeNode(
+        node,
+        run,
+        vars,
+        deps,
+        cwd,
+        step,
+        artifactsOut,
+      );
       vars[node.id] = output;
       vars.lastOutput = output;
       const done = node.type === "note" ? "skipped" : "success";
       updateWorkflowStep(step.id, {
         status: done,
         output,
+        ...(artifactsOut.artifacts
+          ? { artifacts: artifactsOut.artifacts }
+          : {}),
         finishedAt: Date.now(),
       });
       emit(run, step, "step", { status: done });
@@ -1155,6 +1208,7 @@ async function executeNode(
   deps: WorkflowExecDeps,
   cwd: string,
   step: StepRow,
+  artifactsOut?: { artifacts?: string },
 ): Promise<string> {
   switch (node.type) {
     case "trigger":
@@ -1184,6 +1238,17 @@ async function executeNode(
         projectId: run.project_id,
         timeoutMs: num(node.data, "timeoutSec", 300) * 1000,
       });
+      // Persist what the step produced beyond its prose: which files it
+      // changed, under which harness/model. The run UI renders these as
+      // artifact chips instead of making the user re-derive them from
+      // the agent's summary text.
+      if (artifactsOut && (result.filesChanged?.length || node.type === "agentTask")) {
+        artifactsOut.artifacts = JSON.stringify({
+          filesChanged: result.filesChanged ?? [],
+          harness: str(node.data, "harness") || undefined,
+          model: str(node.data, "model") || undefined,
+        });
+      }
       return result.output;
     }
     case "tool": {

@@ -43,6 +43,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { path: "/", label: "Project home", icon: LayoutDashboard, end: true },
       { path: "/chat", label: "Chat", icon: MessageSquare },
+      { path: "/workflows", label: "Workflows", icon: GitBranch },
       { path: "/git-diff", label: "Changes", icon: GitCompare },
       { path: "/permissions", label: "Permissions", icon: Shield },
       { path: "/logs", label: "Logs", icon: FileText },
@@ -55,7 +56,6 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { path: "/office", label: "Office", icon: Building2 },
       { path: "/kanban", label: "Kanban", icon: Kanban },
-      { path: "/workflows", label: "Workflows", icon: GitBranch },
       { path: "/schedule", label: "Schedule", icon: Calendar },
       { path: "/memory", label: "Memory", icon: Database },
       { path: "/brain", label: "Second Brain", icon: Brain },

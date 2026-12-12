@@ -34,6 +34,18 @@ const RUNTIME_LABEL: Record<string, string> = {
   skipped: "Skipped",
 };
 
+/** Category spine color, keyed off the eyebrow the node component passes. */
+function categoryAccent(eyebrow?: string): string {
+  const e = eyebrow ?? "";
+  if (/agent|llm|reviewer|chat/i.test(e)) return "#1f8f77";
+  if (/gate|parallel|join|loop|condition/i.test(e)) return "#4f52c4";
+  if (/approval/i.test(e)) return "#96690f";
+  if (/tool|http|web|url|notify/i.test(e)) return "#c2532a";
+  if (/file|data|json|transform|variable|template|vector/i.test(e)) return "#3a63b0";
+  if (/trigger/i.test(e)) return "#2f7a5a";
+  return "var(--hive-border-strong)";
+}
+
 export interface HandleSpec {
   type: "source" | "target";
   position: Position;
@@ -62,7 +74,7 @@ export function NodeShell({
   selected,
   handles,
   children,
-  width = 280,
+  width = 252,
 }: {
   icon: React.ComponentType<{ className?: string }>;
   title: string;
@@ -100,7 +112,13 @@ export function NodeShell({
               ? "border-warn/70 hover:border-warn"
               : "border-line hover:border-line-strong",
       )}
-      style={{ width }}
+      style={{
+        width,
+        borderLeft: `3px solid ${categoryAccent(eyebrow)}`,
+        ...(effectiveStatus === "running"
+          ? { boxShadow: "0 0 0 2px var(--hive-accent-line)" }
+          : {}),
+      }}
     >
       <div className="flex items-start gap-2 px-2.5 pt-2.5">
         <span
@@ -150,7 +168,7 @@ export function NodeShell({
         </div>
       </div>
 
-      {summary && summary.length > 0 ? (
+      {selected && summary && summary.length > 0 ? (
         <dl className="mx-2.5 mt-2 rounded-md border border-line/70 bg-surface-2/60 px-2 py-1.5 flex flex-col gap-1 overflow-hidden">
           {summary.map((r) => (
             <div key={r.label} className="flex items-baseline gap-2 min-w-0">
@@ -170,13 +188,13 @@ export function NodeShell({
         </dl>
       ) : null}
 
-      {children ? (
+      {selected && children ? (
         <div className="px-2.5 pb-1 pt-2 text-[11px] text-muted min-w-0 overflow-hidden break-words [overflow-wrap:anywhere] line-clamp-3">
           {children}
         </div>
       ) : null}
 
-      {(inputs?.length || outputs?.length) && (
+      {selected && (inputs?.length || outputs?.length) && (
         <div className="flex items-center justify-between gap-2 px-2.5 pt-2 text-[9.5px] font-mono uppercase tracking-wide text-faint">
           <span className="min-w-0 truncate">
             {inputs && inputs.length > 0 ? `IN · ${inputs.join(", ")}` : ""}

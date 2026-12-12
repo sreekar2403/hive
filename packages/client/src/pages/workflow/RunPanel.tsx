@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Check, Play, Square, X } from "lucide-react";
+import { Check, FileText, Play, Square, X } from "lucide-react";
 import {
   Badge,
   Button,
@@ -11,6 +11,7 @@ import {
 import { subscribeToEvents } from "../../lib/api";
 import { cn } from "../../lib/cn";
 import { nodeDef } from "./nodeDefs";
+import { OutputRenderer, parseStepArtifacts } from "./OutputRenderer";
 import {
   approveRunStep,
   cancelRun,
@@ -66,6 +67,7 @@ export function RunPanel({
   onClose,
   onRunningChange,
   onRunLoaded,
+  onSelectStep,
 }: {
   workflowId: string;
   runId: string | null;
@@ -73,6 +75,8 @@ export function RunPanel({
   onRunningChange?: (running: boolean) => void;
   /** Lets the builder paint the run onto the canvas cards. */
   onRunLoaded?: (run: WorkflowRunRecord) => void;
+  /** Lights the corresponding node up on the canvas. */
+  onSelectStep?: (nodeId: string) => void;
 }) {
   const [run, setRun] = useState<WorkflowRunRecord | null>(null);
   const [history, setHistory] = useState<WorkflowRunRecord[]>([]);
@@ -146,6 +150,17 @@ export function RunPanel({
   }, [run?.status, onRunningChange, run]);
 
   const steps = useMemo(() => run?.steps ?? [], [run]);
+  const maxStepDuration = useMemo(
+    () =>
+      steps.reduce(
+        (max, s) =>
+          s.finished_at && s.started_at
+            ? Math.max(max, s.finished_at - s.started_at)
+            : max,
+        0,
+      ),
+    [steps],
+  );
   const waitingStep = useMemo(
     () => steps.find((s) => s.status === "waiting_approval") ?? null,
     [steps],
@@ -320,26 +335,50 @@ export function RunPanel({
               </p>
             ) : (
               <ol className="flex flex-col gap-1">
-                {steps.map((s) => (
-                  <li key={s.id}>
-                    <button
-                      onClick={() => setSelectedStep(s.id)}
-                      className={cn(
-                        "w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md border text-left transition-colors",
-                        s.id === activeStep?.id
-                          ? "border-line-strong bg-surface-2"
-                          : "border-transparent hover:bg-surface-2",
-                      )}
-                    >
-                      <StatusDot
-                        tone={statusTone(s.status)}
-                        pulse={s.status === "running"}
-                      />
-                      <StepLabel step={s} />
-                      <StepDuration step={s} />
-                    </button>
-                  </li>
-                ))}
+                {steps.map((s) => {
+                  const dur =
+                    s.finished_at && s.started_at
+                      ? s.finished_at - s.started_at
+                      : 0;
+                  const pct = maxStepDuration > 0 ? Math.round((dur / maxStepDuration) * 100) : 0;
+                  return (
+                    <li key={s.id}>
+                      <button
+                        onClick={() => {
+                          setSelectedStep(s.id);
+                          onSelectStep?.(s.node_id);
+                        }}
+                        className={cn(
+                          "w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md border text-left transition-colors",
+                          s.id === activeStep?.id
+                            ? "border-line-strong bg-surface-2"
+                            : "border-transparent hover:bg-surface-2",
+                        )}
+                      >
+                        <StatusDot
+                          tone={statusTone(s.status)}
+                          pulse={s.status === "running"}
+                        />
+                        <StepLabel step={s} />
+                        {dur > 0 ? (
+                          <span
+                            className="hidden md:block h-1.5 w-16 shrink-0 rounded-full bg-surface-3 overflow-hidden"
+                            aria-hidden="true"
+                          >
+                            <span
+                              className={cn(
+                                "block h-full rounded-full",
+                                s.status === "failed" ? "bg-danger" : "bg-accent",
+                              )}
+                              style={{ width: `${Math.max(pct, 4)}%` }}
+                            />
+                          </span>
+                        ) : null}
+                        <StepDuration step={s} />
+                      </button>
+                    </li>
+                  );
+                })}
               </ol>
             )}
             {activeStep ? <StepDetail step={activeStep} /> : null}
@@ -432,11 +471,35 @@ function StepDetail({ step }: { step: WorkflowRunStepRecord }) {
           <div className="px-3 py-1.5 bg-surface-2 border-b border-line eyebrow">
             {step.status === "waiting_approval" ? "Waiting on" : "Output"}
           </div>
-          <pre className="px-3 py-2 font-mono text-[11px] text-ink whitespace-pre-wrap break-all max-h-64 overflow-y-auto">
-            {step.output.slice(0, 4000)}
-          </pre>
+          <div className="px-3 py-2.5">
+            <OutputRenderer text={step.output} nodeType={step.node_type} />
+          </div>
         </>
       ) : null}
+      {(() => {
+        const artifacts = parseStepArtifacts(step.artifacts);
+        if (!artifacts || artifacts.filesChanged.length === 0) return null;
+        return (
+          <div className="px-3 py-2 border-t border-line flex flex-wrap items-center gap-1.5">
+            <span className="eyebrow">Changed</span>
+            {artifacts.filesChanged.slice(0, 8).map((f) => (
+              <span
+                key={f}
+                title={f}
+                className="inline-flex items-center gap-1 rounded border border-line bg-surface-2 px-1.5 py-0.5 font-mono text-[10.5px] text-ink max-w-[16rem]"
+              >
+                <FileText className="size-3 shrink-0 text-muted" />
+                <span className="truncate">{f}</span>
+              </span>
+            ))}
+            {artifacts.filesChanged.length > 8 ? (
+              <span className="text-[11px] text-faint">
+                +{artifacts.filesChanged.length - 8} more
+              </span>
+            ) : null}
+          </div>
+        );
+      })()}
     </div>
   );
 }

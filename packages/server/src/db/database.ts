@@ -150,6 +150,35 @@ export function initDb(): Database.Database {
   addColumnIfMissing(db, "schedules", "project_id", "TEXT");
   addColumnIfMissing(db, "schedules", "color", "TEXT");
   addColumnIfMissing(db, "workflows", "project_id", "TEXT");
+  // Published-as-chat-agent state (workflow studio): a workflow the user
+  // publishes becomes invokable from Chat like a tool. `manifest` is the
+  // JSON input/output contract; `published_version` pins the snapshot in
+  // workflow_versions that chat runs execute, so later builder edits stay
+  // drafts until re-published.
+  addColumnIfMissing(db, "workflows", "description", "TEXT");
+  addColumnIfMissing(db, "workflows", "tool_enabled", "INTEGER DEFAULT 0");
+  addColumnIfMissing(db, "workflows", "manifest", "TEXT");
+  addColumnIfMissing(db, "workflows", "published_version", "INTEGER");
+  // Chat-invoked runs carry the conversation they belong to, and steps
+  // carry structured artifacts (files an agent step changed) alongside
+  // the raw output text.
+  addColumnIfMissing(db, "workflow_runs", "session_id", "TEXT");
+  addColumnIfMissing(db, "workflow_run_steps", "artifacts", "TEXT");
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS workflow_versions (
+      id TEXT PRIMARY KEY,
+      workflow_id TEXT NOT NULL,
+      version INTEGER NOT NULL,
+      nodes TEXT DEFAULT '[]',
+      edges TEXT DEFAULT '[]',
+      manifest TEXT,
+      created_at INTEGER DEFAULT (CAST(strftime('%s', 'now') AS INTEGER) * 1000)
+    )
+  `);
+  db.exec(
+    `CREATE INDEX IF NOT EXISTS idx_workflow_versions_workflow_id ON workflow_versions(workflow_id)`,
+  );
 
   return db;
 }

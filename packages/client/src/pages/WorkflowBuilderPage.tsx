@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   Background,
   BackgroundVariant,
@@ -18,6 +18,7 @@ import {
 import "@xyflow/react/dist/style.css";
 import {
   AlertTriangle,
+  ArrowLeft,
   CalendarClock,
   GitBranch,
   LayoutGrid,
@@ -25,10 +26,11 @@ import {
   Play,
   Plus,
   Redo2,
-  SlidersHorizontal,
+  Rocket,
   Sparkles,
   Trash2,
   Undo2,
+  X,
 } from "lucide-react";
 import {
   Badge,
@@ -36,10 +38,7 @@ import {
   EmptyState,
   Field,
   IconButton,
-  Input,
   Modal,
-  PageHeader,
-  Select,
   Textarea,
 } from "../components/ui";
 import { useProjects } from "../state/ProjectContext";
@@ -57,6 +56,7 @@ import {
 import { ScheduleModal, type WorkflowSchedule } from "./workflow/ScheduleModal";
 import { API } from "../lib/api";
 import { GenerateWorkflowDialog } from "./workflow/GenerateWorkflowDialog";
+import { PublishAgentDialog } from "./workflow/PublishAgentDialog";
 import type { GeneratedGraph } from "./workflow/generateApi";
 import { nodeTypes } from "./workflow/nodes";
 import { nodeDef } from "./workflow/nodeDefs";
@@ -78,6 +78,7 @@ import type {
   HiveNode,
   HiveNodeData,
   HiveNodeKind,
+  WorkflowAgentManifest,
   WorkflowRecord,
 } from "./workflow/types";
 import "./workflow/flow.css";
@@ -91,16 +92,19 @@ const nextNodeId = () =>
 function WorkflowCanvas() {
   const { activeProject, activeProjectId } = useProjects();
   const { screenToFlowPosition, fitView } = useReactFlow();
+  const { id: routeId } = useParams();
+  const navigate = useNavigate();
 
   const [workflows, setWorkflows] = useState<WorkflowRecord[]>([]);
-  const [currentId, setCurrentId] = useState<string | null>(null);
+  const [currentId, setCurrentId] = useState<string | null>(routeId ?? null);
   const [nodes, setNodes] = useState<HiveNode[]>([]);
   const [edges, setEdges] = useState<HiveEdge[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [saveState, setSaveState] = useState<SaveState>("idle");
   const [loading, setLoading] = useState(true);
-  const [creating, setCreating] = useState(false);
-  const [newName, setNewName] = useState("");
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [publishing, setPublishing] = useState(false);
+  const [publishedVersion, setPublishedVersion] = useState<number | null>(null);
   const [showIssues, setShowIssues] = useState(true);
   const [generating, setGenerating] = useState(false);
   const [runId, setRunId] = useState<string | null>(null);
@@ -148,6 +152,48 @@ function WorkflowCanvas() {
     [nodes, issues, runRuntime],
   );
   const selected = displayNodes.find((n) => n.id === selectedId) ?? null;
+  const currentManifest = useMemo<WorkflowAgentManifest | null>(() => {
+    const m = current?.manifest;
+    if (!m) return null;
+    if (typeof m === "string") {
+      try {
+        return JSON.parse(m) as WorkflowAgentManifest;
+      } catch {
+        return null;
+      }
+    }
+    return m;
+  }, [current]);
+  // Edges light up as the run traverses them: running target edges animate,
+  // completed paths stay accent, untouched branches dim while a run paints.
+  const displayEdges = useMemo(
+    () =>
+      edges.map((e) => {
+        const targetRt = runRuntime[e.target];
+        const sourceRt = runRuntime[e.source];
+        if (targetRt?.stepStatus === "running") {
+          return {
+            ...e,
+            animated: true,
+            style: { stroke: "var(--hive-accent)", strokeWidth: 2.25 },
+          } as HiveEdge;
+        }
+        if (
+          targetRt?.stepStatus === "success" ||
+          sourceRt?.stepStatus === "success"
+        ) {
+          return {
+            ...e,
+            style: { stroke: "var(--hive-accent)", strokeWidth: 2 },
+          } as HiveEdge;
+        }
+        if (Object.keys(runRuntime).length > 0 && !targetRt) {
+          return { ...e, style: { opacity: 0.35 } } as HiveEdge;
+        }
+        return e;
+      }),
+    [edges, runRuntime],
+  );
 
   /* ---------------- load ---------------- */
 
@@ -162,16 +208,17 @@ function WorkflowCanvas() {
     let cancelled = false;
     setLoading(true);
     const linked = linkedRef.current?.workflow;
+    const targetId = routeId ?? linked;
     listWorkflows(activeProjectId)
       .then(async (list) => {
         if (cancelled) return;
         // A deep-linked run may belong to another project (or none) —
         // fetch it directly so the list contains it and the link lands.
         let merged = list;
-        if (linked && !list.some((w) => w.id === linked)) {
+        if (targetId && !list.some((w) => w.id === targetId)) {
           try {
             const wf = await API.get<WorkflowRecord>(
-              `/api/workflows/${linked}`,
+              `/api/workflows/${targetId}`,
             );
             if (!cancelled) merged = [...list, wf];
           } catch {
@@ -181,11 +228,11 @@ function WorkflowCanvas() {
         if (cancelled) return;
         setWorkflows(merged);
         setCurrentId((prev) =>
-          prev && merged.some((w) => w.id === prev)
-            ? prev
-            : (merged.find((w) => w.id === linked)?.id ??
-              merged[0]?.id ??
-              null),
+          targetId && merged.some((w) => w.id === targetId)
+            ? targetId
+            : prev && merged.some((w) => w.id === prev)
+              ? prev
+              : (merged.find((w) => w.id === linked)?.id ?? merged[0]?.id ?? null),
         );
       })
       .catch(() => !cancelled && setWorkflows([]))
@@ -193,7 +240,7 @@ function WorkflowCanvas() {
     return () => {
       cancelled = true;
     };
-  }, [activeProjectId]);
+  }, [activeProjectId, routeId]);
 
   useEffect(() => {
     if (!current) {
@@ -219,6 +266,11 @@ function WorkflowCanvas() {
     // history is a stable ref-backed API; re-running on it would loop.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentId]);
+
+  useEffect(() => {
+    const wf = workflows.find((w) => w.id === currentId);
+    setPublishedVersion(wf?.tool_enabled ? (wf.published_version ?? 1) : null);
+  }, [currentId, workflows]);
 
   /* ---------------- run deep link ---------------- */
 
@@ -437,20 +489,6 @@ function WorkflowCanvas() {
 
   /* ---------------- workflow management ---------------- */
 
-  async function handleCreate() {
-    if (!activeProjectId || !newName.trim()) return;
-    const created = await createWorkflow({
-      name: newName.trim(),
-      projectId: activeProjectId,
-      nodes: [],
-      edges: [],
-    });
-    setWorkflows((w) => [created, ...w]);
-    setCurrentId(created.id);
-    setNewName("");
-    setCreating(false);
-  }
-
   async function handleDelete() {
     if (!currentId) return;
     await deleteWorkflow(currentId);
@@ -493,13 +531,39 @@ function WorkflowCanvas() {
       });
       setWorkflows((w) => [created, ...w]);
       setCurrentId(created.id);
+      navigate(`/workflows/${created.id}`);
       // The hydration effect loads the created graph onto the canvas; refit
       // once it has committed so the new workflow is actually visible.
       window.setTimeout(() => {
         fitView({ padding: 0.2, duration: 400, maxZoom: 1 });
       }, 120);
     },
-    [history, snapshot, fitView, currentId, activeProjectId],
+    [history, snapshot, fitView, currentId, activeProjectId, navigate],
+  );
+
+  const handleAgentChanged = useCallback(
+    (
+      version: number | null,
+      manifest?: WorkflowAgentManifest,
+      description?: string,
+    ) => {
+      setPublishedVersion(version);
+      if (!currentId) return;
+      setWorkflows((ws) =>
+        ws.map((w) =>
+          w.id === currentId
+            ? {
+                ...w,
+                tool_enabled: version ? 1 : 0,
+                published_version: version,
+                ...(manifest ? { manifest } : {}),
+                ...(description !== undefined ? { description } : {}),
+              }
+            : w,
+        ),
+      );
+    },
+    [currentId],
   );
 
   /* ---------------- run lifecycle ---------------- */
@@ -621,12 +685,16 @@ function WorkflowCanvas() {
 
   if (!activeProject) {
     return (
-      <div className="p-6 h-full flex flex-col">
-        <PageHeader eyebrow="Direct" title="Workflows" />
+      <div className="p-6 h-full flex flex-col bg-bg">
         <EmptyState
           icon={<GitBranch />}
           title="No project selected"
-          description="Pick a project from the switcher above to build workflows for it."
+          description="Pick a project in Hive, then open its workflows."
+          action={
+            <Button onClick={() => navigate("/workflows")}>
+              <ArrowLeft className="size-4" /> All workflows
+            </Button>
+          }
         />
       </div>
     );
@@ -635,16 +703,80 @@ function WorkflowCanvas() {
   const errorCount = issues.filter((i) => i.severity === "error").length;
 
   return (
-    <div className="h-full flex flex-col">
-      <div className="px-6 pt-6">
-        <PageHeader
-          eyebrow="Direct"
-          title="Workflows"
-          description="Chain agents, gates, and approvals into a repeatable run."
-          actions={
-            <div className="flex items-center gap-2">
+    <div className="h-full flex flex-col min-w-0 bg-bg">
+      {loading ? (
+        <div className="flex-1 flex items-center justify-center text-[13px] text-muted">
+          Loading workflow…
+        </div>
+      ) : !current ? (
+        <div className="flex-1 flex flex-col">
+          <EmptyState
+            icon={<GitBranch />}
+            title="Workflow not found"
+            description="This workflow may have been deleted, or it belongs to another project."
+            action={
+              <div className="flex items-center gap-2">
+                <Button onClick={() => navigate("/workflows")}>
+                  <ArrowLeft className="size-4" /> All workflows
+                </Button>
+                <Button variant="primary" onClick={() => setGenerating(true)}>
+                  <Sparkles className="size-4" /> Describe with AI
+                </Button>
+              </div>
+            }
+          />
+        </div>
+      ) : (
+        <div className="flex-1 min-h-0 flex relative">
+          {/* Slim icon rail; the palette opens as a flyout over the canvas
+              instead of permanently eating 288px of it. */}
+          <div className="w-14 shrink-0 border-r border-line bg-surface flex flex-col items-center py-3 gap-2 z-30">
+            <IconButton
+              onClick={() => navigate("/workflows")}
+              aria-label="Back to all workflows"
+              title="All workflows"
+              className="h-9 w-9"
+            >
+              <ArrowLeft className="size-4" />
+            </IconButton>
+            <IconButton
+              onClick={() => setPaletteOpen((o) => !o)}
+              aria-label="Toggle node palette"
+              title="Add a step"
+              aria-pressed={paletteOpen}
+              className={cn("h-9 w-9", paletteOpen && "bg-accent-soft text-accent")}
+            >
+              <Plus className="size-4" />
+            </IconButton>
+            <IconButton
+              onClick={() => setGenerating(true)}
+              aria-label="Generate workflow with AI"
+              title="Generate with AI"
+              className="hive-ai-glow h-9 w-9"
+            >
+              <Sparkles className="size-4" />
+            </IconButton>
+          </div>
+          {paletteOpen ? (
+            <div className="absolute left-14 top-0 bottom-0 w-72 z-40 border-r border-line bg-surface shadow-pop overflow-hidden flex flex-col min-h-0">
+              <Palette onAdd={addNodeAtCenter} />
+            </div>
+          ) : null}
+
+          <div
+            ref={flowWrapRef}
+            className="flex-1 min-w-0 relative"
+            onDrop={onDrop}
+            onDragOver={onDragOver}
+          >
+            {/* Floating toolbar pill: the old 8-control header row, condensed
+                over the canvas so the graph keeps the full viewport. */}
+            <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 rounded-lg border border-line bg-surface shadow-card px-2.5 py-1.5 max-w-[calc(100%-240px)]">
+              <span className="text-[13px] font-semibold text-ink truncate max-w-[180px]">
+                {current.name}
+              </span>
               {saveState !== "idle" ? (
-                <span className="text-[12px] text-muted">
+                <span className="text-[11px] text-faint shrink-0">
                   {saveState === "saving" ? "Saving…" : "Saved"}
                 </span>
               ) : null}
@@ -659,106 +791,51 @@ function WorkflowCanvas() {
                 >
                   <Badge tone={errorCount > 0 ? "danger" : "warn"}>
                     {errorCount > 0
-                      ? `${errorCount} error${errorCount === 1 ? "" : "s"}`
-                      : `${issues.length} suggestion${issues.length === 1 ? "" : "s"}`}
+                      ? `${errorCount} err`
+                      : `${issues.length} hint${issues.length === 1 ? "" : "s"}`}
                   </Badge>
                 </button>
               ) : null}
-              <Select
-                value={currentId ?? ""}
-                onChange={(e) => setCurrentId(e.target.value || null)}
-                className="w-52"
-                aria-label="Select workflow"
-              >
-                {workflows.length === 0 ? (
-                  <option value="">No workflows yet</option>
-                ) : null}
-                {workflows.map((w) => (
-                  <option key={w.id} value={w.id}>
-                    {w.name}
-                  </option>
-                ))}
-              </Select>
+              <span className="w-px h-5 bg-line mx-0.5 shrink-0" aria-hidden="true" />
               <Button
-                onClick={() => setGenerating(true)}
-                className="hive-ai-glow"
-                aria-label="Generate workflow with AI"
+                size="sm"
+                onClick={() => void handleRunsClick()}
+                aria-label="Open run history and approvals"
               >
-                <Sparkles className="size-4" />
-                Generate with AI
+                <ListChecks className="size-3.5" />
+                Runs
+                {runActive ? (
+                  <span className="size-1.5 rounded-full bg-accent shrink-0" aria-label="Run live" />
+                ) : null}
+              </Button>
+              <Button size="sm" onClick={() => setScheduling(true)} aria-label="Schedule workflow">
+                <CalendarClock className="size-3.5" />
+                {boundSchedule ? "Scheduled" : "Schedule"}
+                {boundSchedule ? (
+                  <span className="size-1.5 rounded-full bg-ok shrink-0" aria-hidden="true" />
+                ) : null}
               </Button>
               <Button
+                size="sm"
+                variant={publishedVersion ? "default" : "primary"}
+                onClick={() => setPublishing(true)}
+                aria-label="Publish as chat agent"
+                title="Publish as a chat agent"
+              >
+                <Rocket className="size-3.5" />
+                {publishedVersion ? `Agent v${publishedVersion}` : "Publish"}
+              </Button>
+              <Button
+                size="sm"
                 variant="primary"
                 onClick={handleRunClick}
                 disabled={starting || runActive}
                 aria-label="Run workflow"
               >
-                <Play className="size-4" />
+                <Play className="size-3.5" />
                 {starting ? "Starting…" : runActive ? "Running…" : "Run"}
               </Button>
-              <Button
-                onClick={() => void handleRunsClick()}
-                aria-label="Open run history and approvals"
-              >
-                <ListChecks className="size-4" />
-                Runs
-              </Button>
-              <Button
-                onClick={() => setScheduling(true)}
-                aria-label="Schedule workflow"
-              >
-                <CalendarClock className="size-4" />
-                {boundSchedule ? "Scheduled" : "Schedule"}
-                {boundSchedule ? (
-                  <span
-                    className="size-1.5 rounded-full bg-ok shrink-0"
-                    aria-hidden="true"
-                  />
-                ) : null}
-              </Button>
-              <Button onClick={() => setCreating(true)}>
-                <Plus className="size-4" />
-                New
-              </Button>
             </div>
-          }
-        />
-      </div>
-
-      {loading ? (
-        <div className="flex-1 flex items-center justify-center text-[13px] text-muted">
-          Loading workflows…
-        </div>
-      ) : !current ? (
-        <EmptyState
-          icon={<GitBranch />}
-          title="No workflows yet"
-          description="A workflow chains agent steps, branches, and approvals into something you can run on a schedule."
-          action={
-            <div className="flex items-center gap-2">
-              <Button onClick={() => setGenerating(true)}>
-                <Sparkles className="size-4" />
-                Describe with AI
-              </Button>
-              <Button variant="primary" onClick={() => setCreating(true)}>
-                <Plus className="size-4" />
-                Create workflow
-              </Button>
-            </div>
-          }
-        />
-      ) : (
-        <div className="flex-1 min-h-0 flex border-t border-line">
-          <div className="w-72 shrink-0 border-r border-line bg-surface overflow-hidden flex flex-col min-h-0">
-            <Palette onAdd={addNodeAtCenter} />
-          </div>
-
-          <div
-            ref={flowWrapRef}
-            className="flex-1 min-w-0 relative"
-            onDrop={onDrop}
-            onDragOver={onDragOver}
-          >
             <div className="absolute top-3 left-3 z-10 flex items-center gap-1.5">
               <div className="flex items-center gap-0.5 p-0.5 bg-surface border border-line rounded-md shadow-card">
                 <IconButton
@@ -861,7 +938,7 @@ function WorkflowCanvas() {
 
             <ReactFlow
               nodes={displayNodes}
-              edges={edges}
+              edges={displayEdges}
               nodeTypes={nodeTypes}
               onNodesChange={onNodesChange}
               onEdgesChange={onEdgesChange}
@@ -901,70 +978,43 @@ function WorkflowCanvas() {
             </ReactFlow>
           </div>
 
-          <div
-            className={cn(
-              "shrink-0 border-l border-line bg-surface overflow-hidden flex flex-col transition-[width]",
-              runOpen ? "w-96" : "w-80",
-            )}
-          >
-            <div className="flex items-center gap-1 px-3 py-2 border-b border-line shrink-0">
-              {[
-                {
-                  id: "inspector" as const,
-                  label: "Inspector",
-                  Icon: SlidersHorizontal,
-                },
-                { id: "run" as const, label: "Run", Icon: ListChecks },
-              ].map(({ id, label, Icon }) => {
-                const active = id === "run" ? runOpen : !runOpen;
-                return (
-                  <button
-                    key={id}
-                    onClick={() => setRunOpen(id === "run")}
-                    disabled={id === "run" && !runId}
-                    aria-pressed={active}
-                    className={cn(
-                      "h-7 px-2.5 rounded-md text-xs inline-flex items-center gap-1.5 transition-colors disabled:opacity-45",
-                      active
-                        ? "bg-surface-2 text-ink font-medium"
-                        : "text-muted hover:text-ink",
-                    )}
-                  >
-                    <Icon className="size-3.5" aria-hidden="true" />
-                    {label}
-                    {id === "run" && runActive ? (
-                      <span
-                        className="size-1.5 rounded-full bg-accent"
-                        aria-label="Run live"
-                      />
-                    ) : null}
-                  </button>
-                );
-              })}
-              <span className="ml-auto text-[11px] text-faint truncate hidden xl:inline">
-                {runOpen
-                  ? "Steps, output & approvals"
-                  : "Configure selected step"}
-              </span>
-            </div>
-            <div className="flex-1 min-h-0 overflow-hidden">
-              {runOpen && current ? (
-                <RunPanel
-                  workflowId={current.id}
-                  runId={runId}
-                  onClose={() => setRunOpen(false)}
-                  onRunningChange={setRunActive}
-                  onRunLoaded={handleRunLoaded}
-                />
-              ) : (
+          {/* Inspector drawer: exists only while a node is selected, so
+              the canvas keeps the full width the rest of the time. */}
+          {selected && !runOpen ? (
+            <div className="absolute right-0 top-0 bottom-0 w-[400px] max-w-[92vw] z-40 border-l border-line bg-surface shadow-pop flex flex-col min-h-0">
+              <div className="flex items-center justify-end px-1.5 py-1 border-b border-line shrink-0">
+                <IconButton
+                  size="sm"
+                  onClick={() => setSelectedId(null)}
+                  aria-label="Close inspector"
+                >
+                  <X className="size-3.5" />
+                </IconButton>
+              </div>
+              <div className="flex-1 min-h-0 overflow-hidden">
                 <Inspector
                   node={selected}
                   onChange={patchNode}
                   onDelete={removeNode}
                 />
-              )}
+              </div>
             </div>
-          </div>
+          ) : null}
+
+          {/* Run drawer along the bottom: the graph stays visible above
+              it, painting steps as they execute. */}
+          {runOpen && current ? (
+            <div className="absolute inset-x-0 bottom-0 h-[46%] z-30 border-t border-line bg-surface shadow-pop flex flex-col min-h-0">
+              <RunPanel
+                workflowId={current.id}
+                runId={runId}
+                onClose={() => setRunOpen(false)}
+                onRunningChange={setRunActive}
+                onRunLoaded={handleRunLoaded}
+                onSelectStep={(nodeId) => setSelectedId(nodeId)}
+              />
+            </div>
+          ) : null}
         </div>
       )}
 
@@ -1036,37 +1086,18 @@ function WorkflowCanvas() {
         </Field>
       </Modal>
 
-      <Modal
-        open={creating}
-        onClose={() => setCreating(false)}
-        title="New workflow"
-        description={`Created in ${activeProject.name}.`}
-        footer={
-          <>
-            <Button onClick={() => setCreating(false)}>Cancel</Button>
-            <Button
-              variant="primary"
-              onClick={handleCreate}
-              disabled={!newName.trim()}
-            >
-              Create workflow
-            </Button>
-          </>
-        }
-      >
-        <Field label="Name" required>
-          {(id) => (
-            <Input
-              id={id}
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              placeholder="Nightly test sweep"
-              autoFocus
-              onKeyDown={(e) => e.key === "Enter" && handleCreate()}
-            />
-          )}
-        </Field>
-      </Modal>
+      {current && publishing ? (
+        <PublishAgentDialog
+          open={publishing}
+          workflowId={current.id}
+          workflowName={current.name}
+          publishedVersion={publishedVersion}
+          initialDescription={current.description}
+          initialManifest={currentManifest}
+          onClose={() => setPublishing(false)}
+          onChanged={handleAgentChanged}
+        />
+      ) : null}
     </div>
   );
 }

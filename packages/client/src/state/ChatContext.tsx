@@ -10,6 +10,11 @@ import {
 } from "react";
 import { API, subscribeToEvents } from "../lib/api";
 import { useProjects } from "./ProjectContext";
+import {
+  getRun,
+  startRun,
+  type WorkflowRunRecord,
+} from "../pages/workflow/runsApi";
 
 /**
  * Chat lives here rather than inside ChatPage so that leaving the page
@@ -65,6 +70,12 @@ export interface ChatMessage {
   status?: "completed" | "failed";
   /** Set on assistant messages so the run can be opened in Logs. */
   taskId?: string;
+  /** Workflow-agent messages: a published workflow invoked from Chat. */
+  kind?: "workflow";
+  workflowId?: string;
+  workflowName?: string;
+  runId?: string;
+  workflowStatus?: string;
   /** What the harness did to produce this — kept so it survives a reload. */
   activity?: ActivityEvent[];
   createdAt: number;
@@ -90,6 +101,9 @@ export interface ChatRun {
   startedAt: number;
   /** Live trail, appended to as the harness works. */
   activity: ActivityEvent[];
+  /** Workflow-agent run in flight for this session, when any. */
+  workflowRunId?: string | null;
+  workflowName?: string | null;
 }
 
 interface ChatContextValue {
@@ -114,6 +128,18 @@ interface ChatContextValue {
     sessionId?: string,
     attachments?: SentAttachment[],
   ) => Promise<void>;
+  /**
+   * Invoke a published workflow as an agent in this conversation: posts
+   * the user's turn, launches the run detached, and lands the outcome
+   * in a workflow card message as step events arrive.
+   */
+  startWorkflowAgent: (call: {
+    workflowId: string;
+    workflowName: string;
+    displayText: string;
+    input: string;
+    sessionId?: string;
+  }) => Promise<void>;
   isSending: (sessionId: string) => boolean;
   /** How many sessions have a task in flight, across every project. */
   busyCount: number;
@@ -509,6 +535,168 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     [patchSession],
   );
 
+  /* ---------------------- workflow agents ---------------------- */
+
+  const finishWorkflowMessage = useCallback(
+    (sessionId: string, messageId: string, run: WorkflowRunRecord) => {
+      patchSession(sessionId, (s) => ({
+        ...s,
+        updatedAt: Date.now(),
+        messages: s.messages.map((m) =>
+          m.id === messageId
+            ? {
+                ...m,
+                content: run.output?.trim()
+                  ? run.output
+                  : run.error?.trim()
+                    ? run.error
+                    : "(no output)",
+                status:
+                  run.status === "success"
+                    ? ("completed" as const)
+                    : ("failed" as const),
+                workflowStatus: run.status,
+              }
+            : m,
+        ),
+      }));
+      setRuns((prev) => {
+        const next = { ...prev };
+        delete next[sessionId];
+        return next;
+      });
+    },
+    [patchSession],
+  );
+
+  const startWorkflowAgent = useCallback(
+    async (call: {
+      workflowId: string;
+      workflowName: string;
+      displayText: string;
+      input: string;
+      sessionId?: string;
+    }) => {
+      const currentProject = projectIdRef.current;
+      let target: ChatSession | null = call.sessionId
+        ? (sessionsRef.current.find((s) => s.id === call.sessionId) ?? null)
+        : null;
+      if (!target) {
+        const preferred =
+          activeByProjectRef.current[currentProject ?? NO_PROJECT];
+        target =
+          sessionsRef.current.find((s) => s.id === preferred) ??
+          sessionsRef.current.find(
+            (s) => s.projectId === currentProject || s.projectId === null,
+          ) ??
+          null;
+      }
+      if (!target) {
+        const created = emptySession(currentProject);
+        target = created;
+        setSessions((prev) => [created, ...prev]);
+        setActiveByProject((prev) => ({
+          ...prev,
+          [currentProject ?? NO_PROJECT]: created.id,
+        }));
+      }
+      const targetId = target.id;
+      if (runsRef.current[targetId]) return;
+
+      const placeholderId = crypto.randomUUID();
+      const userMsg: ChatMessage = {
+        id: crypto.randomUUID(),
+        role: "user",
+        content: call.displayText,
+        createdAt: Date.now(),
+      };
+      const assistantMsg: ChatMessage = {
+        id: placeholderId,
+        role: "assistant",
+        content: `Running ${call.workflowName}…`,
+        kind: "workflow",
+        workflowId: call.workflowId,
+        workflowName: call.workflowName,
+        createdAt: Date.now(),
+      };
+      patchSession(targetId, (s) => ({
+        ...s,
+        projectId: s.projectId ?? currentProject,
+        name:
+          s.messages.length === 0
+            ? call.displayText.slice(0, 48) || call.workflowName
+            : s.name,
+        messages: [...s.messages, userMsg, assistantMsg],
+        updatedAt: Date.now(),
+      }));
+      setRuns((prev) => ({
+        ...prev,
+        [targetId]: {
+          taskId: null,
+          harness: null,
+          phase: null,
+          progress: `Running ${call.workflowName}…`,
+          startedAt: Date.now(),
+          activity: [],
+          workflowRunId: null,
+          workflowName: call.workflowName,
+        },
+      }));
+
+      try {
+        const run = await startRun(call.workflowId, call.input, {
+          sessionId: targetId,
+        });
+        patchSession(targetId, (s) => ({
+          ...s,
+          messages: s.messages.map((m) =>
+            m.id === placeholderId
+              ? { ...m, runId: run.id, workflowStatus: run.status }
+              : m,
+          ),
+        }));
+        setRuns((prev) =>
+          prev[targetId]
+            ? {
+                ...prev,
+                [targetId]: {
+                  ...prev[targetId],
+                  taskId: run.id,
+                  workflowRunId: run.id,
+                },
+              }
+            : prev,
+        );
+        if (["success", "failed", "cancelled"].includes(run.status)) {
+          finishWorkflowMessage(targetId, placeholderId, run);
+        }
+      } catch (err) {
+        patchSession(targetId, (s) => ({
+          ...s,
+          messages: s.messages.map((m) =>
+            m.id === placeholderId
+              ? {
+                  ...m,
+                  content:
+                    err instanceof Error
+                      ? err.message
+                      : "Could not start the workflow agent.",
+                  status: "failed" as const,
+                  workflowStatus: "failed",
+                }
+              : m,
+          ),
+        }));
+        setRuns((prev) => {
+          const next = { ...prev };
+          delete next[targetId];
+          return next;
+        });
+      }
+    },
+    [patchSession, finishWorkflowMessage],
+  );
+
   /* --------------------------- progress ---------------------------- */
 
   // One long-lived subscription for the whole app: progress keeps
@@ -522,8 +710,43 @@ export function ChatProvider({ children }: { children: ReactNode }) {
             taskId?: string;
             harness?: string;
             phase?: string;
+            runId?: string;
+            status?: string;
           }
         | undefined;
+      // Workflow-agent runs: matched by runId against the session's live
+      // run entry, finished by refetching the settled run record.
+      if (type.startsWith("workflow:run:") && d?.runId) {
+        const entry = Object.entries(runsRef.current).find(
+          ([, r]) => r.workflowRunId === d.runId,
+        );
+        if (entry) {
+          const [sid] = entry;
+          if (type === "workflow:run:finished") {
+            const runId = d.runId;
+            void getRun(runId)
+              .then((full) => {
+                const session = sessionsRef.current.find((s) => s.id === sid);
+                const msg = session?.messages.find((m) => m.runId === runId);
+                if (msg) finishWorkflowMessage(sid, msg.id, full);
+              })
+              .catch(() => {});
+          } else if (type === "workflow:run:approval") {
+            setRuns((prev) =>
+              prev[sid]
+                ? {
+                    ...prev,
+                    [sid]: {
+                      ...prev[sid],
+                      progress: `Waiting for approval in ${prev[sid].workflowName ?? "workflow agent"}…`,
+                    },
+                  }
+                : prev,
+            );
+          }
+          return;
+        }
+      }
       const sessionId = d?.sessionId;
       if (!sessionId || !runsRef.current[sessionId]) return;
 
@@ -582,7 +805,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         return prev;
       });
     });
-  }, []);
+  }, [finishWorkflowMessage]);
 
   const isSending = useCallback(
     (sessionId: string) => Boolean(runs[sessionId]),
@@ -602,6 +825,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       deleteSession,
       renameSession,
       send,
+      startWorkflowAgent,
       isSending,
       busyCount: Object.keys(runs).length,
     }),
@@ -615,6 +839,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       deleteSession,
       renameSession,
       send,
+      startWorkflowAgent,
       isSending,
     ],
   );
