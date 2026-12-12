@@ -293,13 +293,7 @@ export class Router {
       options.availableHarnesses || this.getAvailableHarnesses();
 
     if (available.length === 0) {
-      return {
-        harness: this.config.routing.fallback,
-        model: this.getDefaultModel(this.config.routing.fallback),
-        reasoning: "No harnesses available, using fallback",
-        strategy: "fallback",
-        confidence: 0,
-      };
+      return this.noHarnesses();
     }
 
     const hints = options.hints ?? [];
@@ -342,6 +336,44 @@ export class Router {
       available,
       hints,
     );
+  }
+
+  /**
+   * What the router would decide — without asking a model.
+   *
+   * The composer's ghost preview asks for this on every pause in typing, so
+   * it runs the deterministic layers only: an explicit soul.md pin, the
+   * keyword rules, the semantic scorer, the default rule, and the learned
+   * hints. The classifier and LLM layers are skipped entirely — a model call
+   * per pause would cost money and would arrive after the user had typed the
+   * next word.
+   *
+   * The answer is advisory. The real route may still choose differently.
+   */
+  preview(query: string, options: RouteOptions = {}): RoutingResult {
+    const available =
+      options.availableHarnesses ?? this.getAvailableHarnesses();
+    if (available.length === 0) return this.noHarnesses();
+
+    const category = this.classify(query);
+    const pinned = this.soulRoute(options.soul, category, available);
+    if (pinned) return pinned;
+
+    return this.applyHints(
+      this.heuristicRoute(query, available, category),
+      available,
+      options.hints ?? [],
+    );
+  }
+
+  private noHarnesses(): RoutingResult {
+    return {
+      harness: this.config.routing.fallback,
+      model: this.getDefaultModel(this.config.routing.fallback),
+      reasoning: "No harnesses available, using fallback",
+      strategy: "fallback",
+      confidence: 0,
+    };
   }
 
   /**
