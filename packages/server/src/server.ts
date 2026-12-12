@@ -581,8 +581,10 @@ class HiveServer {
 
     // Promisify listen: wait for the server to bind, then recovery-log,
     // console the ready line, and return { port, url } from this async method.
+    const httpServer = this.server;
+    if (!httpServer) throw new Error("Server not initialized.");
     await new Promise<void>((resolve) =>
-      this.server.listen(port, host, resolve),
+      httpServer.listen(port, host, resolve),
     );
     const serverUrlFn = (h: string, p: number) => `http://${h}:${p}`;
     const url = serverUrlFn(host, port);

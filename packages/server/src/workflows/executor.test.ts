@@ -620,14 +620,14 @@ describe("restart recovery", () => {
    * granted, and the step history must not gain a duplicate row.
    */
   it("re-opens the approval wait for a run interrupted by a restart", async () => {
-    const { getDb } = await import("../db/database");
+    const { getDb } = await import("../db/database.js");
     const {
       createWorkflowRun,
       recordWorkflowStep,
       updateWorkflowStep,
       updateWorkflowRun,
       getWorkflowRun,
-    } = await import("../db/workflowRuns");
+    } = await import("../db/workflowRuns.js");
 
     const nodes = [
       { id: "n1", type: "trigger", data: { label: "T" } },
@@ -696,7 +696,7 @@ describe("restart recovery", () => {
 
   it("refuses to resume a run that is not waiting on an approval", async () => {
     const { createWorkflowRun, updateWorkflowRun } = await import(
-      "../db/workflowRuns"
+      "../db/workflowRuns.js"
     );
     const run = createWorkflowRun({
       workflowId: "w-noop",
