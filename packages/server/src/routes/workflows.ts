@@ -339,6 +339,7 @@ router.get("/", (req: Request, res: Response) => {
   res.json({
     workflows: workflows.map((w: any) => ({
       ...w,
+      projectId: w.project_id ?? null,
       nodes: JSON.parse(w.nodes || "[]"),
       edges: JSON.parse(w.edges || "[]"),
     })),
@@ -399,12 +400,12 @@ router.get("/agents", (req: Request, res: Response) => {
     projectId
       ? db
           .prepare(
-            "SELECT * FROM workflows WHERE tool_enabled = 1 AND (project_id = ? OR project_id IS NULL) ORDER BY updated_at DESC",
+            "SELECT w.*, p.name AS project_name FROM workflows w LEFT JOIN projects p ON p.id = w.project_id WHERE w.tool_enabled = 1 AND (w.project_id = ? OR w.project_id IS NULL) ORDER BY w.updated_at DESC",
           )
           .all(projectId)
       : db
           .prepare(
-            "SELECT * FROM workflows WHERE tool_enabled = 1 ORDER BY updated_at DESC",
+            "SELECT w.*, p.name AS project_name FROM workflows w LEFT JOIN projects p ON p.id = w.project_id WHERE w.tool_enabled = 1 ORDER BY w.updated_at DESC",
           )
           .all()
   ) as any[];
@@ -414,6 +415,7 @@ router.get("/agents", (req: Request, res: Response) => {
       name: w.name,
       description: w.description ?? "",
       projectId: w.project_id ?? null,
+      projectName: w.project_name ?? null,
       manifest: parseStoredManifest(w.manifest),
       publishedVersion: w.published_version ?? null,
       updatedAt: w.updated_at,
@@ -429,6 +431,7 @@ router.get("/:id", (req: Request, res: Response) => {
   if (!workflow) return res.status(404).json({ error: "Not found" });
   res.json({
     ...workflow,
+    projectId: workflow.project_id ?? null,
     nodes: JSON.parse(workflow.nodes || "[]"),
     edges: JSON.parse(workflow.edges || "[]"),
   });
@@ -461,6 +464,7 @@ router.post("/", (req: Request, res: Response) => {
     nodes,
     edges,
     project_id: projectIdVal,
+    projectId: projectIdVal,
     created_at: now,
     updated_at: now,
   });
@@ -475,6 +479,28 @@ router.put("/:id", (req: Request, res: Response) => {
   if (!existing) return res.status(404).json({ error: "Not found" });
   const updatedName = name ?? existing.name;
   const updatedNodes = nodes ?? JSON.parse(existing.nodes || "[]");
+  // Data-safety guard: a non-empty graph must never be overwritten with an
+  // empty one by accident (a builder autosave racing hydration wiped the
+  // YT Daily sample graph to [] once). Clearing a canvas on purpose sends
+  // { allowEmpty: true }.
+  if (
+    Array.isArray(updatedNodes) &&
+    updatedNodes.length === 0 &&
+    !req.body?.allowEmpty
+  ) {
+    try {
+      const existingCount = (JSON.parse(existing.nodes || "[]") as unknown[]).length;
+      if (existingCount > 0) {
+        return res.status(400).json({
+          error:
+            "Refusing to overwrite a non-empty workflow with an empty graph. " +
+            "Send allowEmpty: true to clear it on purpose.",
+        });
+      }
+    } catch {
+      // Unparseable stored graph — fall through and let the update land.
+    }
+  }
   const updatedEdges = edges ?? JSON.parse(existing.edges || "[]");
   let updatedProjectId = existing.project_id ?? null;
   if (projectId !== undefined) {
@@ -501,6 +527,7 @@ router.put("/:id", (req: Request, res: Response) => {
     nodes: updatedNodes,
     edges: updatedEdges,
     project_id: updatedProjectId,
+    projectId: updatedProjectId,
     created_at: existing.created_at,
     updated_at: now,
   });

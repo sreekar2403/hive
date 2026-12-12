@@ -135,13 +135,11 @@ export function ChatPage() {
     [activeId],
   );
 
-  // Published workflow agents for this project (plus projectless ones).
+  // Every published workflow agent, across projects — a solo user's
+  // agents are theirs everywhere; the picker labels each one's project.
   useEffect(() => {
     let cancelled = false;
-    const qs = activeProject?.id
-      ? `?projectId=${encodeURIComponent(activeProject.id)}`
-      : "";
-    API.get<{ agents: WorkflowAgentRecord[] }>(`/api/workflows/agents${qs}`)
+    API.get<{ agents: WorkflowAgentRecord[] }>(`/api/workflows/agents`)
       .then((d) => {
         if (!cancelled) setAgents(d.agents);
       })
@@ -151,7 +149,7 @@ export function ChatPage() {
     return () => {
       cancelled = true;
     };
-  }, [activeProject?.id]);
+  }, []);
 
   const pendingAgentValid =
     !pendingAgent ||
@@ -534,6 +532,11 @@ export function ChatPage() {
                             <Bot className="size-3.5 text-accent shrink-0" />
                             <span className="truncate">{a.name}</span>
                             <Badge tone="ok">v{a.publishedVersion ?? 1}</Badge>
+                            {a.projectName ? (
+                              <span className="text-[10px] text-faint truncate">
+                                {a.projectName}
+                              </span>
+                            ) : null}
                           </span>
                           {a.description ? (
                             <span className="block text-[11.5px] text-muted leading-snug mt-0.5 line-clamp-2">

@@ -13,7 +13,7 @@ import {
   StatusDot,
 } from "../components/ui";
 import { useProjects } from "../state/ProjectContext";
-import { createWorkflow, listWorkflows } from "./workflow/api";
+import { createWorkflow, listAllWorkflows } from "./workflow/api";
 import { listRuns } from "./workflow/runsApi";
 import type { HiveEdge, HiveNode, WorkflowRecord } from "./workflow/types";
 import { formatRelativeTime } from "./memory/format";
@@ -183,24 +183,20 @@ const TEMPLATES: Array<{ name: string; blurb: string; build: () => { nodes: Hive
 ];
 
 export function WorkflowsCatalogPage() {
-  const { activeProject, activeProjectId } = useProjects();
+  const { activeProject, activeProjectId, projects } = useProjects();
   const navigate = useNavigate();
   const [workflows, setWorkflows] = useState<WorkflowRecord[]>([]);
   const [stats, setStats] = useState<Record<string, FlowStats>>({});
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState("");
+  const [filter, setFilter] = useState<"all" | "current" | "none">("all");
+  const [query, setQuery] = useState("");
 
   const load = useCallback(async () => {
-    if (!activeProjectId) {
-      setWorkflows([]);
-      setStats({});
-      setLoading(false);
-      return;
-    }
     setLoading(true);
     try {
-      const list = await listWorkflows(activeProjectId);
+      const list = await listAllWorkflows();
       setWorkflows(list);
       const entries = await Promise.all(
         list.map(async (w) => {
@@ -227,12 +223,40 @@ export function WorkflowsCatalogPage() {
     } finally {
       setLoading(false);
     }
-  }, [activeProjectId]);
+  }, []);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- loads server state into the catalog
     void load();
   }, [load]);
+
+  function projectIdOf(w: WorkflowRecord): string | null {
+    return w.projectId ?? (w as { project_id?: string | null }).project_id ?? null;
+  }
+
+  function projectNameOf(w: WorkflowRecord): string {
+    const pid = projectIdOf(w);
+    if (!pid) return "No project";
+    return projects.find((p) => p.id === pid)?.name ?? "Other project";
+  }
+
+  const filtered = workflows.filter((w) => {
+    const pid = projectIdOf(w);
+    if (filter === "current" && pid !== activeProjectId) return false;
+    if (filter === "none" && pid !== null) return false;
+    if (query.trim()) {
+      const q = query.trim().toLowerCase();
+      const hay = `${w.name} ${w.description ?? ""}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  const filterChips: Array<{ id: typeof filter; label: string }> = [
+    { id: "all", label: `All workflows (${workflows.length})` },
+    { id: "current", label: activeProject ? `This project · ${activeProject.name}` : "This project" },
+    { id: "none", label: "No project" },
+  ];
 
   async function handleCreate() {
     if (!activeProjectId || !newName.trim()) return;
@@ -301,6 +325,32 @@ export function WorkflowsCatalogPage() {
         ))}
       </div>
 
+      <div className="flex flex-wrap items-center gap-2">
+        {filterChips.map((c) => (
+          <button
+            key={c.id}
+            onClick={() => setFilter(c.id)}
+            aria-pressed={filter === c.id}
+            className={cn(
+              "h-7 px-2.5 rounded-full border text-[12px] transition-colors",
+              filter === c.id
+                ? "bg-accent-soft border-accent-line text-ink font-medium"
+                : "border-line text-muted hover:text-ink hover:bg-surface-2",
+            )}
+          >
+            {c.label}
+          </button>
+        ))}
+        <span className="ml-auto w-56">
+          <Input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search workflows…"
+            aria-label="Search workflows"
+          />
+        </span>
+      </div>
+
       {loading ? (
         <p className="text-[13px] text-muted">Loading workflows…</p>
       ) : workflows.length === 0 ? (
@@ -314,9 +364,13 @@ export function WorkflowsCatalogPage() {
             </Button>
           }
         />
+      ) : filtered.length === 0 ? (
+        <p className="text-[13px] text-muted">
+          No workflows match this filter — everything is under “All workflows”.
+        </p>
       ) : (
         <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-          {workflows.map((w) => {
+          {filtered.map((w) => {
             const s = stats[w.id];
             const rate =
               s && s.runs > 0 ? Math.round((s.successes / s.runs) * 100) : null;
@@ -330,7 +384,7 @@ export function WorkflowsCatalogPage() {
                     <div className="min-w-0 flex-1">
                       <div className="text-[15px] font-semibold text-ink truncate">{w.name}</div>
                       <div className="text-[11px] text-faint mt-0.5">
-                        {w.nodes.length} steps · updated {formatRelativeTime(w.updated_at)}
+                        {w.nodes.length} steps · {projectNameOf(w)} · updated {formatRelativeTime(w.updated_at)}
                       </div>
                     </div>
                     {w.tool_enabled ? (

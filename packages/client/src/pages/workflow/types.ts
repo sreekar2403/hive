@@ -295,6 +295,7 @@ export interface WorkflowAgentRecord {
   name: string;
   description: string;
   projectId: string | null;
+  projectName?: string | null;
   manifest: WorkflowAgentManifest;
   publishedVersion: number | null;
   updatedAt: number;

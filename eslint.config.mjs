@@ -8,6 +8,7 @@ export default tseslint.config(
   {
     ignores: [
       "**/dist/**",
+      "**/.stage-app/**",
       "**/.next/**",
       "**/out/**",
       "**/node_modules/**",

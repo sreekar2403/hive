@@ -152,6 +152,9 @@ function WorkflowCanvas() {
     [nodes, issues, runRuntime],
   );
   const selected = displayNodes.find((n) => n.id === selectedId) ?? null;
+  // The workflow's own project (it may belong to another project than the
+  // active one, e.g. opened from the catalog) — schedules bind to it.
+  const workflowProjectId = current?.projectId ?? activeProjectId;
   const currentManifest = useMemo<WorkflowAgentManifest | null>(() => {
     const m = current?.manifest;
     if (!m) return null;
@@ -659,13 +662,13 @@ function WorkflowCanvas() {
   }
 
   const refreshBoundSchedule = useCallback(async () => {
-    if (!currentId || !activeProjectId) {
+    if (!currentId || !workflowProjectId) {
       setBoundSchedule(null);
       return;
     }
     try {
       const data = await API.get<{ schedules: WorkflowSchedule[] }>(
-        `/api/schedules?projectId=${encodeURIComponent(activeProjectId)}`,
+        `/api/schedules?projectId=${encodeURIComponent(workflowProjectId)}`,
       );
       setBoundSchedule(
         data.schedules.find((s) => s.workflow_id === currentId) ?? null,
@@ -673,7 +676,7 @@ function WorkflowCanvas() {
     } catch {
       setBoundSchedule(null);
     }
-  }, [currentId, activeProjectId]);
+  }, [currentId, workflowProjectId]);
 
   useEffect(() => {
     // Loads server state into the header indicator.
@@ -1037,7 +1040,7 @@ function WorkflowCanvas() {
           open={scheduling}
           workflowId={current.id}
           workflowName={current.name}
-          projectId={activeProjectId}
+          projectId={workflowProjectId}
           existing={boundSchedule}
           onClose={() => setScheduling(false)}
           onSaved={() => {

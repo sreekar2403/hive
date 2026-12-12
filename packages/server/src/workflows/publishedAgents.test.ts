@@ -113,7 +113,7 @@ describe("published workflow agents", () => {
 
     const agents = await api(`/workflows/agents`);
     const mine = agents.body.agents.find((a: any) => a.id === id);
-    expect(mine).toMatchObject({ name, description: "Echoes the request back", publishedVersion: 1 });
+    expect(mine).toMatchObject({ name, description: "Echoes the request back", publishedVersion: 1, projectName: null });
     expect(mine.manifest.inputs[0].name).toBe("request");
 
     const sessionId = `sess-${randomUUID()}`;
@@ -141,6 +141,32 @@ describe("published workflow agents", () => {
     expect(unpublished.status).toBe(200);
     const after = await api(`/workflows/agents`);
     expect(after.body.agents.find((a: any) => a.id === id)).toBeUndefined();
+  });
+});
+
+describe("empty-graph overwrite guard", () => {
+  it("refuses to wipe a non-empty graph unless allowEmpty is sent", async () => {
+    const created = await api("/workflows", {
+      method: "POST",
+      body: JSON.stringify({ name: `guard-${randomUUID()}`, nodes: NOTE_GRAPH.nodes, edges: NOTE_GRAPH.edges }),
+    });
+    const id = created.body.id as string;
+
+    const wiped = await api(`/workflows/${id}`, {
+      method: "PUT",
+      body: JSON.stringify({ nodes: [], edges: [] }),
+    });
+    expect(wiped.status).toBe(400);
+    expect(wiped.body.error).toMatch(/empty graph/);
+
+    const stillThere = await api(`/workflows/${id}`);
+    expect(stillThere.body.nodes).toHaveLength(2);
+
+    const intentional = await api(`/workflows/${id}`, {
+      method: "PUT",
+      body: JSON.stringify({ nodes: [], edges: [], allowEmpty: true }),
+    });
+    expect(intentional.status).toBe(200);
   });
 });
 
