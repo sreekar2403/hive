@@ -196,10 +196,24 @@ export class LearningAgent {
       const queued: SoulSuggestion[] = [];
       const budget = this.config.learning.maxSuggestionsPerBatch;
 
+      // High-confidence suggestions may skip the queue entirely (see
+      // learning.autoApplyAboveConfidence): soul.md is the file agents
+      // actually read, and a queue nobody opens learns nothing.
+      const maybeAutoApply = (suggestion: SoulSuggestion): SoulSuggestion => {
+        const threshold = this.config.learning.autoApplyAboveConfidence ?? 0;
+        if (threshold > 0 && suggestion.confidence >= threshold) {
+          if (this.soul.approveSuggestion(suggestion.id)) {
+            suggestion.status = "approved";
+            suggestion.resolvedAt = Date.now();
+          }
+        }
+        return suggestion;
+      };
+
       for (const draft of this.deriveSuggestions()) {
         if (queued.length >= budget) break;
         const suggestion = this.soul.suggest(draft);
-        if (suggestion) queued.push(suggestion);
+        if (suggestion) queued.push(maybeAutoApply(suggestion));
       }
 
       if (this.synthesizer && queued.length < budget) {
@@ -212,7 +226,7 @@ export class LearningAgent {
             confidence: draft.confidence,
             evidence: [],
           });
-          if (suggestion) queued.push(suggestion);
+          if (suggestion) queued.push(maybeAutoApply(suggestion));
         }
       }
 

@@ -106,6 +106,8 @@ export function Dashboard() {
   const [harnesses, setHarnesses] = useState<HarnessProbe[]>([]);
   const [recent, setRecent] = useState<KanbanTask[]>([]);
   const [canonTasks, setCanonTasks] = useState<CanonTaskItem[]>([]);
+  const [pendingSoul, setPendingSoul] = useState(0);
+  const [pendingApprovals, setPendingApprovals] = useState(0);
   const [loading, setLoading] = useState(true);
 
   const statsProjectId = isGeneralWorkspace ? null : activeProjectId;
@@ -119,7 +121,7 @@ export function Dashboard() {
       : activeProjectId
         ? `/api/canonical/tasks?projectId=${encodeURIComponent(activeProjectId)}&limit=20`
         : null;
-    const [agentsRes, gitRes, harnessRes, tasksRes, canonRes] =
+    const [agentsRes, gitRes, harnessRes, tasksRes, canonRes, brainRes, apprRes] =
       await Promise.allSettled([
         API.get<{ agents: AgentSnapshot[] }>("/api/agents"),
         activeProjectId
@@ -134,6 +136,10 @@ export function Dashboard() {
         canonPath
           ? API.get<{ tasks: CanonTaskItem[] }>(canonPath)
           : Promise.reject(new Error("no project")),
+        API.get<{ pendingSuggestions: number }>(
+          `/api/brain${activeProjectId ? `?projectId=${encodeURIComponent(activeProjectId)}` : ""}`,
+        ),
+        API.get<unknown[]>("/api/workflows/approvals"),
       ]);
 
     setAgents(agentsRes.status === "fulfilled" ? agentsRes.value.agents : []);
@@ -148,7 +154,19 @@ export function Dashboard() {
             .slice(0, 8)
         : [],
     );
-    setCanonTasks(canonRes.status === "fulfilled" ? canonRes.value.tasks : []);
+    setCanonTasks(
+      canonRes.status === "fulfilled" ? canonRes.value.tasks : [],
+    );
+    setPendingSoul(
+      brainRes.status === "fulfilled"
+        ? (brainRes.value.pendingSuggestions ?? 0)
+        : 0,
+    );
+    setPendingApprovals(
+      apprRes.status === "fulfilled" && Array.isArray(apprRes.value)
+        ? apprRes.value.length
+        : 0,
+    );
     setLoading(false);
   }, [activeProjectId, isGeneralWorkspace]);
 
@@ -424,7 +442,55 @@ export function Dashboard() {
           ) : null}
         </div>
 
-        <div className="space-y-4">
+        <div className="space-y-4 lg:sticky lg:top-4 lg:max-h-[calc(100vh-7rem)] lg:overflow-y-auto lg:pr-1">
+          {/* Needs you: the queues that otherwise hide in other screens */}
+          {pendingSoul > 0 || pendingApprovals > 0 || awaitingReview > 0 ? (
+            <Card>
+              <CardHeader eyebrow="Inbox" title="Needs you" />
+              <ul className="divide-y divide-line">
+                {pendingApprovals > 0 ? (
+                  <li>
+                    <Link
+                      to="/permissions"
+                      className="flex items-center gap-2 px-4 py-2.5 hover:bg-surface-2 transition-colors"
+                    >
+                      <span className="flex-1 text-[13px] text-ink">
+                        Workflow approvals waiting
+                      </span>
+                      <Badge tone="warn">{pendingApprovals}</Badge>
+                    </Link>
+                  </li>
+                ) : null}
+                {pendingSoul > 0 ? (
+                  <li>
+                    <Link
+                      to="/brain"
+                      className="flex items-center gap-2 px-4 py-2.5 hover:bg-surface-2 transition-colors"
+                    >
+                      <span className="flex-1 text-[13px] text-ink">
+                        Memory proposals to review
+                      </span>
+                      <Badge tone="warn">{pendingSoul}</Badge>
+                    </Link>
+                  </li>
+                ) : null}
+                {awaitingReview > 0 ? (
+                  <li>
+                    <Link
+                      to="/logs"
+                      className="flex items-center gap-2 px-4 py-2.5 hover:bg-surface-2 transition-colors"
+                    >
+                      <span className="flex-1 text-[13px] text-ink">
+                        Staged runs awaiting review
+                      </span>
+                      <Badge tone="warn">{awaitingReview}</Badge>
+                    </Link>
+                  </li>
+                ) : null}
+              </ul>
+            </Card>
+          ) : null}
+
           {/* Live agents */}
           <Card>
             <CardHeader
@@ -507,20 +573,37 @@ export function Dashboard() {
                   Could not reach the server to check harnesses.
                 </li>
               ) : (
-                harnesses.map((h) => (
-                  <li
-                    key={h.id}
-                    className="flex items-center gap-2.5 px-4 py-2"
-                  >
-                    <StatusDot tone={h.available ? "ok" : "danger"} />
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-[13px] text-ink">{h.id}</span>
-                      <span className="block font-mono text-[11px] text-muted truncate">
-                        {h.available ? (h.version ?? "available") : "not found"}
-                      </span>
-                    </span>
-                  </li>
-                ))
+                <>
+                  {harnesses
+                    .filter((h) => h.available)
+                    .map((h) => (
+                      <li
+                        key={h.id}
+                        className="flex items-center gap-2.5 px-4 py-2"
+                      >
+                        <StatusDot tone="ok" />
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-[13px] text-ink">
+                            {h.id}
+                          </span>
+                          <span className="block font-mono text-[11px] text-muted truncate">
+                            {h.version ?? "available"}
+                          </span>
+                        </span>
+                      </li>
+                    ))}
+                  {harnesses.some((h) => !h.available) ? (
+                    <li className="px-4 py-2.5">
+                      <Link
+                        to="/settings"
+                        className="text-[11px] text-faint hover:text-accent transition-colors"
+                      >
+                        {harnesses.filter((h) => !h.available).length} not
+                        installed — Settings → Harnesses
+                      </Link>
+                    </li>
+                  ) : null}
+                </>
               )}
             </ul>
           </Card>

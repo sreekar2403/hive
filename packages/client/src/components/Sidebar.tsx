@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import {
   LayoutDashboard,
@@ -17,6 +17,8 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "../lib/cn";
+import { API } from "../lib/api";
+import { useProjects } from "../state/ProjectContext";
 
 /*
  * Nav is grouped by what you are doing: the work itself first, then the
@@ -69,14 +71,38 @@ const ADVANCED_PATHS = NAV_GROUPS.filter((g) => g.advanced).flatMap((g) =>
 
 export function Sidebar() {
   const location = useLocation();
+  const { activeProjectId } = useProjects();
   const [advancedOpen, setAdvancedOpen] = useState(() =>
     ADVANCED_PATHS.some((p) => location.pathname.startsWith(p)),
   );
+  const [pendingSoul, setPendingSoul] = useState(0);
+
+  // Pending memory proposals are invisible unless surfaced — soul.md only
+  // changes when one is approved, so the queue needs a nav badge.
+  useEffect(() => {
+    let cancelled = false;
+    const load = () => {
+      const qs = activeProjectId
+        ? `?projectId=${encodeURIComponent(activeProjectId)}`
+        : "";
+      API.get<{ pendingSuggestions: number }>(`/api/brain${qs}`)
+        .then((d) => {
+          if (!cancelled) setPendingSoul(d.pendingSuggestions ?? 0);
+        })
+        .catch(() => {});
+    };
+    load();
+    const t = setInterval(load, 60000);
+    return () => {
+      cancelled = true;
+      clearInterval(t);
+    };
+  }, [activeProjectId, location.pathname]);
 
   return (
     <aside className="w-[13.5rem] shrink-0 bg-surface border-r border-line flex flex-col h-full">
       <div className="h-14 flex items-center gap-2.5 px-4 border-b border-line shrink-0">
-        <img src="/icon.png" alt="" className="size-6 shrink-0 rounded-md" />
+        <img src="icon.png" alt="" className="size-6 shrink-0 rounded-md" />
         <span className="text-[15px] font-semibold tracking-tight text-ink">
           Hive
         </span>
@@ -139,6 +165,14 @@ export function Sidebar() {
                           aria-hidden="true"
                         />
                         <span className="truncate">{label}</span>
+                        {label === "Second Brain" && pendingSoul > 0 ? (
+                          <span
+                            className="ml-auto shrink-0 rounded-full bg-accent px-1.5 py-px text-[10px] font-semibold text-accent-fg"
+                            title={`${pendingSoul} memory proposal${pendingSoul === 1 ? "" : "s"} waiting for approval`}
+                          >
+                            {pendingSoul}
+                          </span>
+                        ) : null}
                       </>
                     )}
                   </NavLink>

@@ -1977,8 +1977,12 @@ ${briefing.text}`
 
   /**
    * The Second Brain for a working tree, created on first use. The
-   * synthesizer is attached only when a model is configured for learning;
-   * with none, the layer runs on heuristics alone and still works.
+   * synthesizer is attached when a model is configured for learning;
+   * with none configured it falls back to the same small model routing
+   * uses (resolved async, attached when known) so synthesis is
+   * LLM-backed by default instead of heuristics-only — the batch is
+   * interval-gated, so the added spend is bounded. With no small model
+   * available at all, the layer runs on heuristics alone and still works.
    */
   brainFor(cwd: string | undefined): SecondBrain {
     const key = cwd ?? "";
@@ -1996,6 +2000,22 @@ ${briefing.text}`
       brain.learning.setSynthesizer(
         createHarnessSynthesizer(this.harnesses, modelId, cwd),
       );
+    } else {
+      const available = Array.from(this.harnesses.keys()).filter((name) =>
+        harnessEnabled(this.config, name),
+      );
+      void this.router
+        .resolveRoutingModel(available)
+        .then((picked) => {
+          if (picked) {
+            brain.learning.setSynthesizer(
+              createHarnessSynthesizer(this.harnesses, picked.id, cwd),
+            );
+          }
+        })
+        .catch(() => {
+          // No synthesizer: heuristics still run. Never block a task on it.
+        });
     }
     this.brains.set(key, brain);
     return brain;

@@ -781,7 +781,7 @@ export class Router {
    * model available: routing is a classification, and spending a frontier
    * model on it is how a helpful layer turns into an expensive one.
    */
-  private async resolveRoutingModel(
+  async resolveRoutingModel(
     available: string[],
     soulModel?: string,
   ): Promise<{ harness: string; ref: string; id: string } | null> {

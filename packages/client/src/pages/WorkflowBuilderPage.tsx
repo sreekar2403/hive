@@ -129,6 +129,8 @@ function WorkflowCanvas() {
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Suppresses autosave while we're loading a workflow into the canvas.
   const hydrating = useRef(false);
+  /** Workflow id whose graph has been hydrated onto the canvas. */
+  const hydratedForRef = useRef<string | null>(null);
 
   // Deep link: /workflows?workflow=<id>&run=<id> opens straight to a run
   // (used by "View run" on approval cards). Snapshotted on first render —
@@ -245,12 +247,15 @@ function WorkflowCanvas() {
     };
   }, [activeProjectId, routeId]);
 
+  // Hydration waits for the workflow record itself, not just its id: on
+  // the fullscreen route currentId is known from the URL *before* the
+  // list loads, and an effect keyed on the id alone ran once with
+  // current=null, leaving the canvas permanently empty. The ref guard
+  // keeps list updates (publish, autosave echoes) from re-clobbering
+  // in-progress edits.
   useEffect(() => {
-    if (!current) {
-      setNodes([]);
-      setEdges([]);
-      return;
-    }
+    if (!current || hydratedForRef.current === current.id) return;
+    hydratedForRef.current = current.id;
     hydrating.current = true;
     const saved = current.nodes ?? [];
     // Graphs saved at the old card width overlap now; re-lay them out once
@@ -261,14 +266,17 @@ function WorkflowCanvas() {
     setEdges(current.edges ?? []);
     setSelectedId(null);
     history.reset();
-    // Let the state settle before autosave is allowed to fire again.
+    // Let the state settle before autosave is allowed to fire again, then
+    // frame the graph — imported/example workflows may sit far from the
+    // origin the initial viewport assumes.
     const t = setTimeout(() => {
       hydrating.current = false;
-    }, 0);
+      fitView({ padding: 0.2, duration: 300, maxZoom: 1 });
+    }, 30);
     return () => clearTimeout(t);
     // history is a stable ref-backed API; re-running on it would loop.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentId]);
+  }, [current, fitView]);
 
   useEffect(() => {
     const wf = workflows.find((w) => w.id === currentId);
@@ -662,13 +670,15 @@ function WorkflowCanvas() {
   }
 
   const refreshBoundSchedule = useCallback(async () => {
-    if (!currentId || !workflowProjectId) {
+    if (!currentId) {
       setBoundSchedule(null);
       return;
     }
     try {
+      // Unfiltered: schedules created before project scoping have a null
+      // project_id, and this workflow's binding must still be found.
       const data = await API.get<{ schedules: WorkflowSchedule[] }>(
-        `/api/schedules?projectId=${encodeURIComponent(workflowProjectId)}`,
+        `/api/schedules`,
       );
       setBoundSchedule(
         data.schedules.find((s) => s.workflow_id === currentId) ?? null,
@@ -676,7 +686,7 @@ function WorkflowCanvas() {
     } catch {
       setBoundSchedule(null);
     }
-  }, [currentId, workflowProjectId]);
+  }, [currentId]);
 
   useEffect(() => {
     // Loads server state into the header indicator.
